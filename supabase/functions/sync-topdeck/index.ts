@@ -131,4 +131,4 @@ export async function handler(_req: Request): Promise<Response> {
   }
 }
 
-if (import.meta.main) Deno.serve(handler);
+Deno.serve(handler);
