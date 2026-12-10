@@ -2,7 +2,7 @@
 
 App para organizar una colección de Magic: The Gathering y sus decks: qué está armado, qué cartas chocan, cuáles sobran y cuáles faltan.
 
-- `web/`: la app.
+- `docs/`: la app. Se publica con GitHub Pages desde la rama `main`, carpeta `/docs`.
 - `supabase/migrations/`: tablas y consultas de decks de torneo.
 - `supabase/functions/sync-topdeck/`: descarga los decks desde TopDeck.gg.
 
