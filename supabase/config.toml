@@ -1,0 +1,5 @@
+project_id = "piffxdjmhhhxnmwxdole"
+
+# Es pública a propósito: no recibe datos y claim_sync limita cuándo trabaja.
+[functions.sync-topdeck]
+verify_jwt = false

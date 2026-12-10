@@ -1,0 +1,21 @@
+# Mana Mapplers
+
+App para organizar una colección de Magic: The Gathering y sus decks: qué está armado, qué cartas chocan, cuáles sobran y cuáles faltan.
+
+- `web/`: la app.
+- `supabase/migrations/`: tablas y consultas de decks de torneo.
+- `supabase/functions/sync-topdeck/`: descarga los decks desde TopDeck.gg.
+
+## Activar el servidor
+
+1. Guarda `TOPDECK_API_KEY` en Supabase, en Edge Functions > Secrets. Nunca la pongas en este repositorio.
+2. Publica la función `sync-topdeck` con la verificación de JWT desactivada.
+3. Ejecuta el archivo de `supabase/migrations/` en el SQL Editor.
+
+La función no recibe datos. La base decide cuándo hay algo que descargar, así que llamarla de más no hace nada.
+
+## Créditos
+
+Data provided by [TopDeck.gg](https://topdeck.gg). Listas oficiales: [magic-preconstructed-decks-data](https://github.com/taw/magic-preconstructed-decks-data).
+
+Mana Mapplers is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
