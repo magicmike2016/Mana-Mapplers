@@ -65,7 +65,7 @@ begin
   elsif s.oldest > now() - interval '180 days' then
     k := 'old'; t := s.oldest; f := t - interval '3 days';
   else return null; end if;
-  update public.sync_state set started_at = now();
+  update public.sync_state set started_at = now() where only_row;
   return jsonb_build_object('kind', k, 'from', floor(extract(epoch from f))::bigint, 'to', floor(extract(epoch from t))::bigint);
 end $$;
 
@@ -73,12 +73,13 @@ create or replace function public.finish_sync(p_kind text, p_from bigint, p_to b
 language plpgsql security definer set search_path = '' as $$
 begin
   if p_error is not null then
-    update public.sync_state set last_error = left(p_error, 300);
+    update public.sync_state set last_error = left(p_error, 300) where only_row;
     return;
   end if;
   update public.sync_state set last_ok = now(), last_error = null,
     newest = case when p_kind = 'new' then to_timestamp(p_to) else newest end,
-    oldest = case when p_kind = 'old' then to_timestamp(p_from) else coalesce(oldest, to_timestamp(p_from)) end;
+    oldest = case when p_kind = 'old' then to_timestamp(p_from) else coalesce(oldest, to_timestamp(p_from)) end
+  where only_row;
   delete from public.tournament_decks where event_date < current_date - 190;
 end $$;
 
