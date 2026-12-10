@@ -14,6 +14,13 @@ App para organizar una colección de Magic: The Gathering y sus decks: qué est�
 
 La función no recibe datos. La base decide cuándo hay algo que descargar, así que llamarla de más no hace nada.
 
+## Dónde se guardan los datos
+
+- Sin cuenta: solo en el navegador de cada persona.
+- Con Google: en la carpeta privada de la app dentro del Drive de cada persona (`drive.appdata`). No pasa por Supabase.
+- Para activarlo, pon el ID de cliente de Google Cloud en `GOOGLE_CLIENT_ID`, en `docs/index.html`. El ID es público. El secreto de cliente no se usa y no debe estar aquí.
+- Las apps de iOS y Android deben usar el mismo proyecto de Google Cloud para leer el mismo archivo.
+
 ## Créditos
 
 Data provided by [TopDeck.gg](https://topdeck.gg). Listas oficiales: [magic-preconstructed-decks-data](https://github.com/taw/magic-preconstructed-decks-data).
