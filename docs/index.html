@@ -128,7 +128,7 @@ const mkDeck=(name,cards,fmt='Commander',col)=>{const id=uid();return S.decks[id
 
 /* ---------- guardado: nube si se puede, si no en este dispositivo ---------- */
 /* Identificador público de Google Cloud. Vacío: no se muestra Google Drive. */
-const GOOGLE_CLIENT_ID='';
+const GOOGLE_CLIENT_ID='9211625238-te6319s5tgcf6uioctv3ehsmoir9baoe.apps.googleusercontent.com';
 const LS='mazoteca-v1',SH=32;let mode='wait',col=null,last=new Map(),busy=false,again=false,edited=false,late=false;
 const setStatus=t=>$('#status').textContent=t;
 const said=()=>{setStatus(demo?'Modo de ejemplo':mode==='cloud'?'Guardado en tu cuenta':mode==='local'?(G&&meta().on?driveText():'Guardado solo en este dispositivo'):'Conectando…');driveButtons()};
