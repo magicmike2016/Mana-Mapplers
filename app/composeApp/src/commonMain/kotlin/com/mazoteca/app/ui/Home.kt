@@ -1,0 +1,104 @@
+package com.mazoteca.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.mazoteca.app.*
+import com.mazoteca.app.data.*
+
+@Composable
+fun HomeScreen(app: AppState, nav: Nav) {
+    val x = app.x
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Mazoteca", fontSize = 32.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = { nav.go(Route.AddCard()) }) { Text("+ Cartas") }
+        }
+        if (x.decks.isEmpty() && x.own.isEmpty()) {
+            Spacer(Modifier.height(30.dp))
+            Text("Empieza agregando tus cartas o pegando la lista de un deck.", color = Ink.mut)
+            Spacer(Modifier.height(16.dp))
+            Primary("Agregar cartas") { nav.go(Route.AddCard()) }
+            Spacer(Modifier.height(10.dp))
+            Secondary("Pegar lista o restaurar respaldo de la web") { nav.go(Route.Import) }
+            Spacer(Modifier.height(10.dp))
+            Secondary("Agregar un deck") { nav.go(Route.DeckEdit(null)) }
+            return@Column
+        }
+        val hero = x.decks.firstOrNull { it.built && x.stat(it).free > 0 } ?: x.decks.firstOrNull()
+        if (hero != null) {
+            val s = x.stat(hero); val cmd = commanderOf(hero); val v = app.deckValue(hero)
+            Box(Modifier.padding(top = 14.dp).fillMaxWidth().heightIn(min = 250.dp).clip(RoundedCornerShape(18.dp))
+                .background(Brush.radialGradient(listOf(deckColor(hero), deckColor(hero).copy(alpha = .45f), Color(0xFF07120F)), radius = 900f))
+                .clickable { nav.go(Route.DeckView(hero.id)) }.padding(20.dp)) {
+                if (cmd != null) CardPic(app.imageFor(cmd.n), cmd.n, Modifier.width(118.dp).align(Alignment.TopEnd).offset(x = 22.dp).rotate(7f), deckColor(hero))
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth(.66f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (hero.built) "DECK ARMADO" else "EN TU LISTA", color = Color.White.copy(.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(hero.name, fontSize = 30.sp, fontWeight = FontWeight.Black, lineHeight = 32.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(v?.let { money(it.first).let { m -> "Vale $m" } }, "${s.have} de ${s.total} cartas").joinToString(" · "), color = Color.White.copy(.85f))
+                    Primary("Abrir deck") { nav.go(Route.DeckView(hero.id)) }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Choques ${x.clashes().size}") { nav.go(Route.List("choques")) }
+            Pill("Faltantes ${x.missing(false).size}") { nav.go(Route.List("faltantes")) }
+            Pill("Dobles ${x.doubles().size}") { nav.go(Route.List("dobles")) }
+        }
+        SectionTitle("Mis decks") { TextButton(onClick = { nav.tab(Tab.Decks) }) { Text("Ver todo") } }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(x.decks, key = { it.id }) { d ->
+                val cmd = commanderOf(d); val (st, c) = app.deckStatus(d)
+                Column(Modifier.width(124.dp).clickable { nav.go(Route.DeckView(d.id)) }) {
+                    CardPic(cmd?.let { app.imageFor(it.n) }, cmd?.n ?: d.name, Modifier.fillMaxWidth(), deckColor(d), dim = !d.built)
+                    Text(d.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                    Status(st, c)
+                }
+            }
+        }
+        val recent = app.store.cards.values.reversed().distinctBy { keyOf(it.n) }.take(14)
+        if (recent.isNotEmpty()) {
+            SectionTitle("Agregadas hace poco") { TextButton(onClick = { nav.tab(Tab.Coleccion) }) { Text("Colección") } }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(recent) { c ->
+                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(keyOf(c.n))) }) {
+                        CardPic(app.image(c), c.n, Modifier.fillMaxWidth())
+                        Status(listOf(c.s, c.c).filter { it.isNotEmpty() }.joinToString(" #"))
+                    }
+                }
+            }
+        }
+        val miss = x.missing(false)
+        if (miss.isNotEmpty()) {
+            val cost = miss.sumOf { (app.oneUsd(it.k) ?: 0.0) * it.lack }
+            SectionTitle("Te faltan" + (app.mxn(cost)?.let { " ≈ $it" } ?: "")) { TextButton(onClick = { nav.go(Route.List("faltantes")) }) { Text("Lista") } }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(miss.take(20)) { l ->
+                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(l.k)) }) {
+                        CardPic(app.imageFor(x.nameOf(l.k)), x.nameOf(l.k), Modifier.fillMaxWidth())
+                        Status(if (l.lack > 1) "Faltan ${l.lack}" else "Falta 1", Ink.hot)
+                        app.mxn(app.oneUsd(l.k))?.let { Status(it) }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(30.dp))
+    }
+}

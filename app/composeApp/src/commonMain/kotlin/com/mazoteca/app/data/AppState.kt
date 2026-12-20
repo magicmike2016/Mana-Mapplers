@@ -1,0 +1,124 @@
+package com.mazoteca.app.data
+
+import androidx.compose.runtime.*
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.*
+
+@Serializable data class Price(val u: Double? = null, val f: Double? = null, val e: Double? = null, val i: String? = null, val t: Long = 0)
+
+/** Todo el estado de la app: colección, decks, precios. Guarda en el teléfono en cada cambio. */
+class AppState(private val scope: CoroutineScope, http: HttpClient) {
+    val sf = Scryfall(http)
+    var store by mutableStateOf(load())
+        private set
+    val x by derivedStateOf { Index(store) }
+    var prices by mutableStateOf(loadPrices())
+        private set
+    var fx by mutableStateOf<Double?>(Files.read("fx.txt")?.toDoubleOrNull())
+        private set
+    var priceMsg by mutableStateOf<String?>(null)
+        private set
+    var toast by mutableStateOf<Toast?>(null)
+    private var undo: Store? = null
+    private var saveJob: Job? = null
+    private var priceJob: Job? = null
+
+    data class Toast(val text: String, val canUndo: Boolean, val id: Long = nowMs())
+
+    private fun load(): Store = Files.read("mazoteca.json")?.let { runCatching { json.decodeFromString(Store.serializer(), it) }.getOrNull() } ?: Store()
+    private fun loadPrices(): Map<String, Price> = Files.read("precios.json")?.let { runCatching { json.decodeFromString(MapSerializer(String.serializer(), Price.serializer()), it) }.getOrNull() } ?: emptyMap()
+
+    /** Cambia la colección, guarda y ofrece deshacer. */
+    fun change(msg: String?, undoable: Boolean = true, f: (Store) -> Store) {
+        val before = store
+        store = f(store).reconcile()
+        if (undoable) undo = before
+        if (msg != null) toast = Toast(msg, undoable)
+        saveJob?.cancel()
+        saveJob = scope.launch(Dispatchers.Default) { delay(300); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), store)) }
+        refreshPrices()
+    }
+
+    fun undoLast() { val u = undo ?: return; undo = null; store = u; toast = Toast("Cambio deshecho.", false); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), store)) }
+
+    /** Reemplaza todo (restaurar respaldo). */
+    fun replaceAll(s: Store, msg: String) = change(msg) { s }
+
+    fun exportJson(): String = json.encodeToString(Store.serializer(), store)
+
+    /* ---------- precios ---------- */
+    fun priceKey(c: Card) = if (c.s.isNotEmpty() && c.c.isNotEmpty()) "${c.s.uppercase()}/${c.c}" else "n:" + keyOf(c.n)
+
+    fun usd(c: Card): Double? {
+        val e = prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)] ?: return null
+        return when (c.f) { "foil" -> e.f ?: e.u; "etched" -> e.e ?: e.f ?: e.u; else -> e.u ?: e.f ?: e.e }
+    }
+    fun image(c: Card): String? = (prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)])?.i
+
+    /** El precio de una carta por nombre: el de la copia que tienes o la edición más barata. */
+    fun oneUsd(k: String): Double? {
+        val ps = x.prints[k]
+        if (!ps.isNullOrEmpty()) ps.mapNotNull { usd(it.second) }.minOrNull()?.let { return it }
+        return usd(Card(x.nameOf(k)))
+    }
+    fun mxn(usd: Double?): String? { val r = fx ?: return null; usd ?: return null; return money(usd * r) }
+    fun collectionValue(): Double? { if (fx == null) return null; var t = 0.0; var any = false
+        for (c in store.cards.values) usd(c)?.let { t += it * c.q; any = true }
+        return if (any) t * fx!! else null }
+    fun deckValue(d: Deck): Pair<Double, Double>? { if (fx == null) return null; var t = 0.0; var b = 0.0; var any = false
+        for (c in d.cards) { val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
+        return if (any) (t * fx!!) to (b * fx!!) else null }
+
+    fun refreshPrices(extra: List<Card> = emptyList()) {
+        if (priceJob?.isActive == true) return
+        priceJob = scope.launch {
+            val now = nowMs(); val day = 86_400_000L
+            val want = LinkedHashMap<String, Card>()
+            for (c in store.cards.values) want[priceKey(c)] = c
+            for (l in x.missing(true)) want["n:" + l.k] = Card(x.nameOf(l.k))
+            for (d in store.decks.values) for (c in d.cards) if (keyOf(c.n) !in x.own) want["n:" + keyOf(c.n)] = Card(c.n)
+            for (c in extra) want[priceKey(c)] = c
+            val need = want.filter { (k, _) -> (prices[k]?.t ?: 0) < now - day }
+            if (fx == null || (Files.read("fx-t.txt")?.toLongOrNull() ?: 0) < now - day) {
+                sf.usdToMxn()?.let { fx = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", now.toString()) }
+            }
+            if (need.isEmpty()) { priceMsg = null; return@launch }
+            try {
+                val ids = need.values.map { c -> if (c.s.isNotEmpty() && c.c.isNotEmpty()) buildJsonObject { put("set", c.s.lowercase()); put("collector_number", c.c) } else buildJsonObject { put("name", c.n.split(" // ")[0]) } }
+                val got = withContext(Dispatchers.Default) { sf.collection(ids) }
+                val p = prices.toMutableMap()
+                for (sc in got.data) {
+                    fun d(s: String?) = s?.toDoubleOrNull()
+                    val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), now)
+                    p["${sc.set.uppercase()}/${sc.collector_number}"] = pr
+                    val nk = "n:" + keyOf(sc.name)
+                    if ((p[nk]?.t ?: 0) < now) p[nk] = pr
+                }
+                for ((k, _) in need) if (k !in p || p[k]!!.t < now) p[k] = (p[k] ?: Price()).copy(t = now)
+                prices = p; priceMsg = null
+                withContext(Dispatchers.Default) { Files.write("precios.json", json.encodeToString(MapSerializer(String.serializer(), Price.serializer()), p)); Files.write("precios-ok.txt", now.toString()) }
+            } catch (e: Exception) {
+                priceMsg = (e.message ?: "No se pudo conectar con Scryfall.") + if (prices.isNotEmpty()) " Te muestro el último precio guardado." else ""
+            }
+        }
+    }
+
+    /** Guarda precio e imagen de una carta que llegó por otra vía (búsqueda de ediciones). */
+    fun remember(sc: SfCard) {
+        fun d(s: String?) = s?.toDoubleOrNull()
+        val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), nowMs())
+        prices = prices + ("${sc.set.uppercase()}/${sc.collector_number}" to pr)
+    }
+}
+
+fun money(v: Double): String {
+    val n = kotlin.math.round(v).toLong()
+    val s = n.toString().reversed().chunked(3).joinToString(",").reversed()
+    return "$$s MXN"
+}
+
+fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"

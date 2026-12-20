@@ -1,0 +1,4 @@
+// Pon aquí tu Team ID de Apple Developer (Xcode → Settings → Accounts) para firmar la app.
+TEAM_ID=
+BUNDLE_ID=com.mazoteca.app
+APP_NAME=Mazoteca

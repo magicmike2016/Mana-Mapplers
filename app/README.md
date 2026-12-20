@@ -1,0 +1,52 @@
+# Mazoteca: app para Android y iPhone
+
+Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
+
+## Qué trae esta versión (0.1)
+
+- **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
+- **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
+- **Agregar carta**: buscador con sugerencias, todas las ediciones con imagen, código y número, acabado, idioma, estado y cantidad.
+- **Decks**: portada con el comandante, valor y lo que falta comprar, armar, desarmar, meter libres, editar, exportar `.txt` y `.csv`, eliminar.
+- **Choques, Faltantes y Dobles**, con la misma lógica que la web.
+- **Importar**: pegar listas de ManaBox, Moxfield o Archidekt, o pegar el respaldo de la web para pasar tus datos.
+- **Contador de vidas** de 1 a 6 jugadores: nombre, color y comandante de fondo, veneno, daño de comandante, frases al morir, dado y moneda. La pantalla no se apaga mientras juegas.
+
+Los datos usan el mismo formato que la web (`{app, v, cards, decks}`), así que el respaldo y Google Drive son compatibles.
+
+## Android
+
+1. Instala Android Studio.
+2. Abre la carpeta `app/` como proyecto.
+3. Conecta tu teléfono con depuración USB y presiona Run.
+
+Para compilar desde terminal: `./gradlew :composeApp:assembleDebug`.
+
+### Firma de la versión para compartir
+
+La llave de firma **no** está en el repositorio. Para compilar la versión `release` crea `app/keystore.properties` (ya está en `.gitignore`):
+
+```
+storeFile=/ruta/a/mazoteca-release.jks
+storePassword=...
+keyAlias=mazoteca
+keyPassword=...
+```
+
+Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si cambia, Android no deja actualizar la app sin desinstalarla (y desinstalar borra los datos del teléfono).
+
+## iPhone (necesita una Mac)
+
+1. Instala Xcode.
+2. Abre `app/iosApp/iosApp.xcodeproj`.
+3. En `iosApp/Configuration/Config.xcconfig` pon tu `TEAM_ID` (Xcode → Settings → Accounts). Con una cuenta de Apple gratuita puedes instalarla en tu propio iPhone por 7 días; para TestFlight o App Store necesitas Apple Developer.
+4. Elige tu iPhone o un simulador y presiona Run. La primera vez tarda porque compila la parte de Kotlin.
+
+## Pruebas
+
+- `./gradlew :composeApp:testDebugUnitTest`: reglas de colección y decks.
+- `./gradlew :composeApp:desktopTest`: abre las pantallas en la computadora y guarda capturas en `composeApp/build/shots`.
+
+## Siguiente
+
+Sincronizar con Google Drive (la misma cuenta que la web), escáner con la cámara, ideas, arma tu mazo, análisis y compartir por enlace.
