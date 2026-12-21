@@ -118,7 +118,9 @@ fun Store.replaceCard(id: String, c: Card): Store = copy(cards = cards - id).add
 
 /** Nadie usa más copias de las que existen ni de las que pide su lista. */
 fun Store.reconcile(): Store {
-    var ds = decks.mapValues { (_, d) ->
+    var ds = decks.mapValues { (_, d0) ->
+        val cmds = d0.cards.filter { it.s == "C" }
+        val d = if (cmds.size > 2) d0.copy(cards = d0.cards.map { if (it.s == "C" && it !== cmds[0]) it.copy(s = "") else it }) else d0
         if (!d.built) d.copy(alloc = emptyMap()) else {
             val nd = needOf(d)
             d.copy(alloc = d.alloc.mapValues { (k, v) -> minOf(v, nd[k]?.q ?: 0) }.filterValues { it > 0 })
@@ -176,7 +178,7 @@ fun parseList(text: String, all: Boolean = false): Parsed {
     var sec = ""; var skip = false; var about = false; var name = ""; var pend = 0
     for (raw in text.split(Regex("\\r?\\n"))) {
         var l = raw.trim().replace(Regex("^[-•·]\\s+"), "")
-        if (l.isEmpty()) continue
+        if (l.isEmpty()) { if (sec == "C") sec = ""; continue }
         val h = l.replace(Regex("^(//|#)\\s*"), "").replace(Regex("[:\\s]*(\\(\\d+\\))?:?$"), "").lowercase()
         if (HEADERS.matches(h)) {
             about = h == "about"; skip = !all && Regex("^(maybe|consider|token)").containsMatchIn(h)
@@ -203,7 +205,10 @@ fun parseList(text: String, all: Boolean = false): Parsed {
         val o = out[id]
         if (o != null) o.q += qy else out[id] = ParsedCard(n, qy, s, set, num, f)
     }
-    return Parsed(name, out.values.toList())
+    val cards = out.values.toList()
+    // Si se marcaron más de 2 comandantes (faltaba la línea "Deck"), solo el primero lo es.
+    val cmds = cards.filter { it.sec == "C" }
+    return Parsed(name, if (cmds.size > 2) cards.map { if (it.sec == "C" && it !== cmds[0]) it.copy(sec = "") else it } else cards)
 }
 
 fun deckText(d: Deck): String {

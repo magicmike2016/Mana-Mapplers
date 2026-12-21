@@ -74,6 +74,13 @@ class RulesTest {
         assertEquals("S", p.cards[3].sec)
     }
 
+    @Test fun commanderSectionEndsAtBlankLine() {
+        assertEquals(listOf("C", "", ""), parseList("Commander\n1 Krenko, Mob Boss\n\n1 Sol Ring\n30 Mountain").cards.map { it.sec })
+        assertEquals(listOf("C", "", "", ""), parseList("Commander\n1 Krenko, Mob Boss\n1 Sol Ring\n1 Opt\n1 Bolt").cards.map { it.sec })
+        val s = Store().putDeck(Deck("a", "A", cards = listOf(DeckCard("Krenko", 1, "C"), DeckCard("Sol Ring", 1, "C"), DeckCard("Opt", 1, "C"))))
+        assertEquals(listOf("C", "", ""), s.decks["a"]!!.cards.map { it.s })
+    }
+
     @Test fun webBackupRoundTrip() {
         val web = """{"app":"mazoteca","v":1,"cards":{"sol ring|C21|263|":{"n":"Sol Ring","s":"C21","sn":"Commander 2021","c":"263","f":"","q":2}},"decks":{"x1":{"id":"x1","name":"Krenko","fmt":"Commander","col":2,"cards":[{"n":"Sol Ring","q":1,"s":""}],"alloc":{"sol ring":1},"built":true}}}"""
         val s = json.decodeFromString(Store.serializer(), web)
