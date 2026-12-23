@@ -10,7 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +63,10 @@ fun HomeScreen(app: AppState, nav: Nav) {
             Pill("Faltantes ${x.missing(false).size}") { nav.go(Route.List("faltantes")) }
             Pill("Dobles ${x.doubles().size}") { nav.go(Route.List("dobles")) }
         }
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Primary("Arma tu mazo", Modifier.weight(1f)) { nav.go(Route.Build) }
+            Secondary("Ideas", Modifier.weight(1f)) { nav.go(Route.Ideas) }
+        }
         SectionTitle("Mis decks") { TextButton(onClick = { nav.tab(Tab.Decks) }) { Text("Ver todo") } }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(x.decks, key = { it.id }) { d ->
@@ -84,6 +88,13 @@ fun HomeScreen(app: AppState, nav: Nav) {
                         Status(listOf(c.s, c.c).filter { it.isNotEmpty() }.joinToString(" #"))
                     }
                 }
+            }
+        }
+        val free = remember(x) { x.freeKeys() }
+        if (free.isNotEmpty()) {
+            SectionTitle("Libres para jugar · ${free.size}") { TextButton(onClick = { nav.go(Route.Ideas) }) { Text("Ideas") } }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsIndexed(free.take(20)) { i, k -> CardPic(app.imageFor(x.nameOf(k)), x.nameOf(k), Modifier.width(98.dp).clickable { nav.go(Route.CardView(k, list = free.take(20).map { CardRef(it) }, start = i)) }) }
             }
         }
         val miss = x.missing(false)

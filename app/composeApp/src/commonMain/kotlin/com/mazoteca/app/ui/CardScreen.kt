@@ -46,14 +46,14 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
     fun go(d: Int) { val t = at + d; if (t in refs.indices) scope.launch { pager.animateScrollToPage(t) } }
 
     Column(Modifier.fillMaxSize()) {
-        Bar(app.x.nameOf(refs[at].key), nav.back) { if (refs.size > 1) Text("${at + 1} de ${refs.size}", color = Ink.mut, fontSize = 14.sp, modifier = Modifier.padding(end = 16.dp)) }
+        Bar(app.nameOf(refs[at].key), nav.back) { if (refs.size > 1) Text("${at + 1} de ${refs.size}", color = Ink.mut, fontSize = 14.sp, modifier = Modifier.padding(end = 16.dp)) }
         Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val w = minOf(300.dp, maxWidth * .7f)
                 HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = (maxWidth - w) / 2), beyondViewportPageCount = 1, pageSpacing = 2.dp) { p ->
-                    val ref = refs[p]; val name = app.x.nameOf(ref.key)
+                    val ref = refs[p]; val name = app.nameOf(ref.key)
                     val c = app.x.prints[ref.key].orEmpty().let { ps -> ps.firstOrNull { groupKey(it.second) == ref.group } ?: ps.firstOrNull() }?.second
-                    CardPic(big[p] ?: ((c?.let { app.image(it) } ?: app.imageFor(name))?.replace("/small/", "/normal/")), name, Modifier.fillMaxWidth().padding(vertical = 6.dp).graphicsLayer {
+                    CardPic(big[p] ?: ref.img?.takeIf { c == null } ?: ((c?.let { app.image(it) } ?: app.imageFor(name))?.replace("/small/", "/normal/")), name, Modifier.fillMaxWidth().padding(vertical = 6.dp).graphicsLayer {
                         val off = kotlin.math.abs((pager.currentPage - p) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
                         val z = 1f - .12f * off; scaleX = z; scaleY = z; alpha = 1f - .5f * off
                     })
@@ -70,7 +70,7 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
 
 @Composable
 private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Boolean) -> Unit, onImage: (String) -> Unit) {
-    val x = app.x; val k = r.key; val name = x.nameOf(k)
+    val x = app.x; val k = r.key; val name = app.nameOf(k)
     val all = x.prints[k].orEmpty()
     val sel = r.group?.takeIf { g -> all.any { groupKey(it.second) == g } }
     val ps = if (sel != null) all.sortedBy { if (groupKey(it.second) == sel) 0 else 1 } else all
@@ -79,11 +79,11 @@ private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Bo
     var err by remember(k, sel) { mutableStateOf<String?>(null) }
     var trText by remember(k) { mutableStateOf<String?>(null) }
     var trErr by remember(k) { mutableStateOf<String?>(null) }
-    val lang = deviceLang()
+    val lang = deviceLang(); val own0 = x.own[k] ?: 0
     LaunchedEffect(k, sel) {
         kotlinx.coroutines.delay(200) // si pasas rápido, no consulta cada carta
         try {
-            info = (if (first != null && first.s.isNotEmpty() && first.c.isNotEmpty() && sel != null) runCatching { app.sf.print(first.s, first.c) }.getOrNull() else null) ?: app.sf.named(name)
+            info = (if (first != null && first.s.isNotEmpty() && first.c.isNotEmpty() && sel != null) runCatching { app.sf.print(first.s, first.c) }.getOrNull() else if (own0 == 0 && r.pr != null) r.pr.split('/').let { p -> runCatching { app.sf.print(p[0], p[1]) }.getOrNull() } else null) ?: app.sf.named(name)
             info?.img()?.let(onImage)
             if (info == null) err = "No encontré esta carta en Scryfall."
         } catch (e: Exception) { err = e.message }
@@ -158,6 +158,8 @@ private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Bo
                     app.change("$name: eliminada de tu colección.") { it.removeCards(all.map { a -> a.first }) }; nav.back()
                 }
             }
+            Secondary("Comandantes que la usan", Modifier.fillMaxWidth()) { nav.go(Route.TopFor(name)) }
+            if (own > 0 && err?.startsWith("No encontr") == true) Secondary("Corregir nombre", Modifier.fillMaxWidth()) { nav.go(Route.Rename(k)) }
             Secondary("Buscar en tiendas de México", Modifier.fillMaxWidth()) { uri.openUri("https://www.google.com/search?q=" + "comprar $name magic the gathering México".encodeURLParameter()) }
             Status("Imagen y texto: Scryfall. Precios de TCGplayer vía Scryfall, convertidos a pesos.")
             Spacer(Modifier.height(24.dp))

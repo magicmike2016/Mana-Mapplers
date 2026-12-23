@@ -1,6 +1,9 @@
 package com.mazoteca.app.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -50,3 +53,23 @@ fun Primary(text: String, modifier: Modifier = Modifier, enabled: Boolean = true
 @Composable
 fun Secondary(text: String, modifier: Modifier = Modifier, color: Color = Ink.ink, onClick: () -> Unit) =
     OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = color)) { Text(text, fontWeight = FontWeight.SemiBold) }
+
+/** Barra de abajo con lo que se puede hacer con las cartas seleccionadas. */
+@Composable
+fun SelectionBar(title: String, onClear: () -> Unit, actions: @Composable RowScope.() -> Unit) = Column(Modifier.fillMaxWidth().background(Ink.surface).padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold); TextButton(onClick = onClear) { Text("Ninguna") } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), content = actions)
+}
+
+/** Elegir un deck y si va a la lista o a posibles cartas. */
+@Composable
+fun DeckPicker(app: AppState, title: String, except: String?, onClose: () -> Unit, onPick: (String, String) -> Unit) = com.mazoteca.app.life.ModalSheet(onClose) {
+    Text(title, fontSize = 22.sp, fontWeight = FontWeight.Black)
+    val ds = app.x.decks.filter { it.id != except }
+    if (ds.isEmpty()) Text("No tienes otro deck.")
+    ds.forEach { d -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Status(d.fmt) }
+        if (d.fmt == "Commander") TextButton(onClick = { onPick(d.id, "S") }) { Text("A posibles") }
+        Button(onClick = { onPick(d.id, "") }) { Text("Al deck") }
+    } }
+}

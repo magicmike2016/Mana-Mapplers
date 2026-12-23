@@ -67,7 +67,7 @@ class AccountTest {
         onNodeWithText("Todas las cartas").performClick(); onNode(hasSetTextAction()).performTextInput("Counter")
         wait { onAllNodesWithContentDescription("Agregar Counterspell").fetchSemanticsNodes().isNotEmpty() }; onNodeWithContentDescription("Agregar Counterspell").performClick(); shot("b3-agregar-todas")
         onNodeWithText("Listo").performClick(); waitForIdle(); onNodeWithText("Instantáneos · 1").assertExists(); onNodeWithText("Quitar o mover").performClick(); shot("b4-editar")
-        onNodeWithContentDescription("Mover Counterspell").performClick(); onNodeWithText("Hacer comandante").performClick(); waitForIdle(); onNodeWithText("Comandante · 1").assertExists()
+        onNodeWithText("Elegir comandante").performClick(); onNodeWithText("Counterspell").performClick(); waitForIdle(); onNodeWithContentDescription("Regresar").performClick(); waitForIdle(); onNodeWithText("Comandante · 1").assertExists()
         wait { dr.writes >= 2 && drive().decks.values.singleOrNull()?.cards?.map { it.n + it.q + it.s }?.sorted() == listOf("Counterspell1C", "Sol Ring1") }
     }
 

@@ -1,0 +1,148 @@
+package com.mazoteca.app.data
+
+import androidx.compose.runtime.*
+import io.ktor.client.HttpClient
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
+import io.ktor.http.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.*
+
+/** Lo que las reglas y el análisis necesitan saber de una carta. Igual que sfInfo() de la web. */
+@Serializable data class Info(
+    val n: String, val ci: String = "", val l: Boolean = false, /** m maná, d robo, r removal, w borra mesa */ val r: String = "", val cmc: Double = 0.0,
+    val ok: Boolean = false, val cmd: Boolean = false, /** turno extra */ val x: Boolean = false, val cr: Boolean = false, val lg: String = "",
+    val bas: Boolean = false, val bg: Boolean = false, val doc: Boolean = false, val pt: String = "", val many: Int = 1, val ty: String = "", val miss: Boolean = false, val t: Long = 0,
+)
+
+private val WIPE = Regex("destroy all|exile all (creatures|nonland|other)|(all|each) creatures? gets? -|return all (nonland|creatures)")
+private val REMOVE = Regex("(destroy|exile) target|counter target|deals? (\\d+|x) damage to (any target|target creature|target planeswalker)|return target (nonland|creature|artifact|enchantment)[^.]* to (its|their) owner's hand|target creature gets -\\d+/-\\d+")
+private val RAMP = Regex("add \\{|add (one|two|three) mana|search your library for (a|an|up to \\w+) (basic )?(land|forest|plains|island|swamp|mountain)|create (a|two|three|x) treasure")
+private val DRAW = Regex("draw (a|two|three|four|x|that many) cards?|draws? cards equal|investigate")
+
+fun infoOf(c: SfCard): Info {
+    val k = keyOf(c.name); val type = (c.type_line ?: c.card_faces?.firstOrNull()?.type_line ?: "").split(" // ")[0]
+    val raw = (listOf(c.oracle_text) + c.card_faces.orEmpty().map { it.oracle_text }).filterNotNull().filter { it.isNotEmpty() }
+    val t = raw.joinToString(" ").lowercase(); val o = raw.joinToString("\n")
+    fun has(w: String) = Regex("\\b$w\\b").containsMatchIn(type)
+    val land = has("Land"); var r = ""
+    if (!land) {
+        if (WIPE.containsMatchIn(t)) r += "w" else if (REMOVE.containsMatchIn(t)) r += "r"
+        if (RAMP.containsMatchIn(t)) r += "m"
+        if (DRAW.containsMatchIn(t)) r += "d"
+    }
+    val pt = Regex("Partner with ([^\\n(]+)").find(o)?.let { "with:" + it.groupValues[1].trim() } ?: when {
+        Regex("\\bPartner\\b").containsMatchIn(o) -> "partner"
+        o.contains("Friends forever", true) -> "friends"
+        o.contains("Choose a Background", true) -> "chooser"
+        o.contains("Doctor's companion", true) -> "companion"
+        else -> ""
+    }
+    val many = if ("a deck can have any number of cards named" in t) 999 else Regex("a deck can have up to (\\w+) cards named").find(t)?.let { m -> when (val w = m.groupValues[1]) { "seven" -> 7; "nine" -> 9; else -> w.toIntOrNull() ?: 1 } } ?: 1
+    val lg = c.legalities["commander"] ?: ""
+    return Info(c.name, c.color_identity.joinToString(""), land, r, c.cmc, lg == "legal" || k in UNBAN, "Legendary" in type && "Creature" in type || "can be your commander" in t,
+        "extra turn" in t, "Creature" in type, lg, has("Basic"), has("Background"), "Time Lord Doctor" in type, pt, many, mainType(type), t = nowMs())
+}
+
+@Serializable data class ProfileCard(val k: String, val n: String, val p: Double = 0.0)
+@Serializable data class Profile(val decks: Int = 0, val cards: List<ProfileCard> = emptyList(), val err: Boolean = false)
+@Serializable data class TopRow(val commander: String, val decks: Int = 0, val decks_total: Int = 0, val win_rate: Double? = null, val has_commander: Boolean? = false, val best_deck: String? = null, val best_free: Int? = 0)
+@Serializable data class DataStatus(val decks: Int? = 0, val from: String? = null, val to: String? = null)
+@Serializable data class CmdName(val name: String, val decks: Int = 0)
+@Serializable data class TopCard(val n: String, val q: Int = 1, val s: String = "")
+@Serializable data class TopDeck(val id: String = "", val commander: String = "", val event: String? = null, val date: String? = null, val url: String? = null, val wins: Int? = 0, val losses: Int? = 0, val draws: Int? = 0, val cards: List<TopCard> = emptyList())
+/** Mazo oficial de Wizards, del mismo archivo que usa la web. */
+@Serializable data class PreDeck(val n: String, val s: String = "", val d: String = "", val u: String = "", val m: List<String> = emptyList(), val c: List<String> = emptyList()) {
+    val cards by lazy { m.map { DeckCard(it, 1, "C") } + c.map { x -> x.indexOf(' ').let { i -> DeckCard(x.substring(i + 1), x.substring(0, i).toIntOrNull() ?: 1) } } }
+    val need by lazy { needOf(Deck("", n, cards = cards)) }
+    val txt by lazy { keyOf("$n $s") }
+}
+
+@Serializable data class SbName(val name: String = "")
+@Serializable data class SbUse(val card: SbName? = null)
+@Serializable data class SbFeature(val feature: SbName? = null)
+@Serializable data class SbVariant(val id: String? = null, val uses: List<SbUse> = emptyList(), val produces: List<SbFeature> = emptyList())
+@Serializable data class SbCombo(val combo: SbVariant? = null, val relevant: Boolean = false, val borderlineRelevant: Boolean = false, val definitelyTwoCard: Boolean = false, val arguablyTwoCard: Boolean = false) {
+    val names get() = combo?.uses.orEmpty().mapNotNull { it.card?.name?.ifEmpty { null } }
+}
+@Serializable data class SbResult(val bracketTag: String? = null, val combos: List<SbCombo> = emptyList())
+
+const val WEB = "https://magicmike2016.github.io/Mana-Mapplers/"
+
+/** Datos de cartas (Scryfall), decks de torneo (servidor propio), mazos oficiales y combos (Commander Spellbook). */
+class Oracle(private val http: HttpClient, private val sf: Scryfall) {
+    private val ser = MapSerializer(String.serializer(), Info.serializer())
+    var info by mutableStateOf<Map<String, Info>>(Files.read("cartas-1.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: emptyMap()); private set
+    private val lock = Mutex(); private val preLock = Mutex()
+    private var pre: List<PreDeck>? = null
+    private val pop = HashMap<String, List<String>>(); private val sb = HashMap<String, SbResult>()
+
+    private suspend fun keep(m: Map<String, Info>) { info = info + m; val s = info; withContext(Dispatchers.Default) { Files.write("cartas-1.json", json.encodeToString(ser, s)) } }
+
+    /** Carga las cartas que falten, de 75 en 75. */
+    suspend fun load(names: Collection<String>, onProgress: (Int, Int) -> Unit = { _, _ -> }) = lock.withLock {
+        val old = nowMs() - 30 * 86_400_000L
+        val need = names.filter { it.isNotBlank() }.distinctBy { keyOf(it) }.filter { n -> info[keyOf(n)].let { it == null || it.t < old } }
+        var done = 0
+        for (b in need.chunked(75)) {
+            val got = try { sf.collection(b.map { buildJsonObject { put("name", it.split(" // ")[0]) } }) } catch (e: ScryfallError) { if (b.all { keyOf(it) in info }) continue else throw e }
+            val m = HashMap<String, Info>()
+            for (c in got.data) m[keyOf(c.name)] = infoOf(c)
+            for (n in b) if (keyOf(n) !in m) m[keyOf(n)] = Info(n, miss = true, t = nowMs() - 29 * 86_400_000L)
+            keep(m); done += b.size; onProgress(done, need.size)
+        }
+    }
+
+    private suspend fun rpc(name: String, body: JsonObject = JsonObject(emptyMap())): String {
+        val r = http.post("https://piffxdjmhhhxnmwxdole.supabase.co/rest/v1/rpc/$name") { header("apikey", "sb_publishable_3qxsewtMv1lzyLNkqdhyVw_qxAIpT6Q"); contentType(ContentType.Application.Json); setBody(body.toString()) }
+        if (!r.status.isSuccess()) throw Exception("HTTP ${r.status.value}")
+        return r.bodyAsText()
+    }
+    private suspend fun <T> rpc(name: String, s: KSerializer<T>, body: JsonObject = JsonObject(emptyMap())): T = json.decodeFromString(s, rpc(name, body))
+
+    suspend fun profile(ck: String): Profile = try { rpc("commander_profile", Profile.serializer(), buildJsonObject { put("p_commander", ck) }) } catch (e: CancellationException) { throw e } catch (e: Exception) { Profile(err = true) }
+    suspend fun commanders(): List<CmdName> = rpc("commander_list", ListSerializer(CmdName.serializer()))
+    suspend fun top(free: List<String>, card: String? = null, limit: Int = 15): List<TopRow> = rpc("top_commanders", ListSerializer(TopRow.serializer()), buildJsonObject { putJsonArray("p_free") { free.forEach { add(it) } }; card?.let { put("p_card", it) }; put("p_limit", limit) })
+    suspend fun status(): DataStatus = rpc("data_status", DataStatus.serializer())
+    suspend fun deck(id: String): TopDeck = rpc("get_deck", TopDeck.serializer(), buildJsonObject { put("p_id", id) })
+
+    /** Cartas más jugadas en esos colores, de la más popular a la menos. */
+    suspend fun popular(ci: String): List<String> {
+        val id = ci.lowercase().ifEmpty { "c" }; pop[id]?.let { return it }
+        val l = try { sf.search("id<=$id f:commander -t:basic game:paper", "&order=edhrec&unique=cards") } catch (e: ScryfallError) { null } ?: return emptyList()
+        keep(l.data.map { keyOf(it.name) to infoOf(it) }.filter { it.first !in info }.toMap())
+        return l.data.map { keyOf(it.name) }.also { pop[id] = it }
+    }
+
+    /** Mazos oficiales: se bajan de la web una vez y se renuevan cada semana. */
+    suspend fun precons(): List<PreDeck> = preLock.withLock {
+        pre?.let { return it }
+        val s = ListSerializer(PreDeck.serializer()); val saved = Files.read("oficiales.json"); val fresh = (Files.read("oficiales-t.txt")?.toLongOrNull() ?: 0) > nowMs() - 7 * 86_400_000L
+        val local = suspend { withContext(Dispatchers.Default) { saved?.let { runCatching { json.decodeFromString(s, it) }.getOrNull() } } }
+        if (fresh) local()?.let { pre = it; return it }
+        val got = try { val r = http.get(WEB + "commander-decks.json"); if (!r.status.isSuccess()) null else r.bodyAsText().let { t -> withContext(Dispatchers.Default) { json.decodeFromString(s, t) }.also { Files.write("oficiales.json", t); Files.write("oficiales-t.txt", nowMs().toString()) } } }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        (got ?: local() ?: throw Exception("No se pudieron cargar los mazos oficiales.")).also { pre = it }
+    }
+    suspend fun preconsOrNone() = try { precons() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
+
+    suspend fun combos(d: Deck): SbResult {
+        fun l(cs: List<DeckCard>) = buildJsonArray { cs.forEach { add(buildJsonObject { put("card", it.n.split(" // ")[0]); put("quantity", it.q) }) } }
+        val m = d.main(); val body = buildJsonObject { put("commanders", l(m.filter { it.s == "C" })); put("main", l(m.filter { it.s != "C" })) }.toString()
+        sb[body]?.let { return it }
+        val r = try { http.post("https://backend.commanderspellbook.com/estimate-bracket") { contentType(ContentType.Application.Json); header(HttpHeaders.Accept, "application/json"); setBody(body) } }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { throw Exception("No se pudo conectar con Commander Spellbook.") }
+        if (!r.status.isSuccess()) throw Exception("Commander Spellbook respondió ${r.status.value}.")
+        return json.decodeFromString(SbResult.serializer(), r.bodyAsText()).also { sb[body] = it }
+    }
+}
+
+/** Las cartas que cuentan: sin las "posibles" de Commander. */
+fun Deck.main() = cards.filter { !isMaybe(it) }

@@ -12,8 +12,14 @@ import kotlinx.serialization.json.*
 @Serializable data class Price(val u: Double? = null, val f: Double? = null, val e: Double? = null, val i: String? = null, val t: Long = 0, val ty: String? = null)
 
 /** Todo el estado de la app: colección, decks, precios. Guarda en el teléfono en cada cambio. */
-class AppState(private val scope: CoroutineScope, http: HttpClient) {
+class AppState(val scope: CoroutineScope, http: HttpClient) {
     val sf = Scryfall(http)
+    val oracle = Oracle(http, sf)
+    /** Con cartas seleccionadas se esconde el botón de escanear. */
+    var selecting by mutableStateOf(false)
+    /** Nombres de cartas que no están en tu colección ni en tus decks (álbum, ideas, torneos). */
+    val names = HashMap<String, String>()
+    fun nameOf(k: String) = x.name[k] ?: names[k] ?: oracle.info[k]?.n ?: k
     /** null: todavía no elige cómo entrar. */
     var account by mutableStateOf(Files.read("cuenta.json")?.let { runCatching { json.decodeFromString(Account.serializer(), it) }.getOrNull() })
         private set
@@ -31,6 +37,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
     private var saveJob: Job? = null
     private var priceJob: Job? = null
     private var priceAgain = false
+    private var extraWant: List<Card> = emptyList()
     val sync = Sync(scope, http, this)
     private val file get() = account?.file ?: "mazoteca.json"
 
@@ -79,7 +86,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
         val e = prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)] ?: return null
         return when (c.f) { "foil" -> e.f ?: e.u; "etched" -> e.e ?: e.f ?: e.u; else -> e.u ?: e.f ?: e.e }
     }
-    fun typeOf(k: String): String = if (k in BASIC) "Land" else x.prints[k].orEmpty().firstNotNullOfOrNull { prices[priceKey(it.second)]?.ty?.ifEmpty { null } } ?: prices["n:$k"]?.ty ?: ""
+    fun typeOf(k: String): String = if (k in BASIC) "Land" else oracle.info[k]?.ty?.ifEmpty { null } ?: x.prints[k].orEmpty().firstNotNullOfOrNull { prices[priceKey(it.second)]?.ty?.ifEmpty { null } } ?: prices["n:$k"]?.ty ?: ""
     fun image(c: Card): String? = (prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)])?.i
 
     /** El precio de una carta por nombre: el de la copia que tienes o la edición más barata. */
@@ -92,11 +99,14 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
     fun collectionValue(): Double? { if (fx == null) return null; var t = 0.0; var any = false
         for (c in store.cards.values) usd(c)?.let { t += it * c.q; any = true }
         return if (any) t * fx!! else null }
-    fun deckValue(d: Deck): Pair<Double, Double>? { if (fx == null) return null; var t = 0.0; var b = 0.0; var any = false
-        for (c in d.cards) { if (d.isMaybe(c)) continue; val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
+    fun deckValue(d: Deck): Pair<Double, Double>? = valueOf(d.main())
+    /** Cuánto vale una lista y cuánto falta comprar. */
+    fun valueOf(cards: List<DeckCard>): Pair<Double, Double>? { if (fx == null) return null; var t = 0.0; var b = 0.0; var any = false
+        for (c in cards) { val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
         return if (any) (t * fx!!) to (b * fx!!) else null }
 
     fun refreshPrices(extra: List<Card> = emptyList()) {
+        extraWant = (extraWant + extra).takeLast(400)
         if (priceJob?.isActive == true) { priceAgain = true; return }
         priceAgain = false
         priceJob = scope.launch {
@@ -105,7 +115,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
             for (c in store.cards.values) want[priceKey(c)] = c
             for (l in x.missing(true)) want["n:" + l.k] = Card(x.nameOf(l.k))
             for (d in store.decks.values) for (c in d.cards) if (keyOf(c.n) !in x.own) want["n:" + keyOf(c.n)] = Card(c.n)
-            for (c in extra) want[priceKey(c)] = c
+            for (c in extraWant) want[priceKey(c)] = c
             val need = want.filter { (k, _) -> (prices[k]?.t ?: 0) < now - day || prices[k]?.ty == null }
             if (fx == null || (Files.read("fx-t.txt")?.toLongOrNull() ?: 0) < now - day) {
                 sf.usdToMxn()?.let { fx = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", now.toString()) }

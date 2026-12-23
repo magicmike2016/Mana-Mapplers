@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -28,10 +29,10 @@ private data class Found(val k: String, val n: String, val img: String?, val sc:
 fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
     val d = app.store.decks[id] ?: run { LaunchedEffect(Unit) { nav.back() }; return }
     val x = app.x
-    var q by remember { mutableStateOf("") }
-    var mine by remember { mutableStateOf(x.own.isNotEmpty()) }
-    var onlyFree by remember { mutableStateOf(false) }
-    var sec by remember { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
+    var mine by rememberSaveable { mutableStateOf(x.own.isNotEmpty()) }
+    var onlyFree by rememberSaveable { mutableStateOf(false) }
+    var sec by rememberSaveable { mutableStateOf("") }
     var res by remember { mutableStateOf<List<SfCard>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }

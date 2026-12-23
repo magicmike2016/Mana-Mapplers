@@ -103,6 +103,13 @@ class Scryfall(private val http: HttpClient) {
         }
     }
 
+    /** Todas las cartas de una colección, en orden de número. */
+    suspend fun set(code: String, onPage: (List<SfCard>) -> Unit) {
+        var page = list(base + "cards/search?unique=prints&order=set&dir=asc&q=" + "e:${code.lowercase()} game:paper".encodeURLParameter()) ?: return
+        onPage(page.data); var n = 0
+        while (page.has_more && n++ < 12) { val nx = page.next_page ?: break; if (!nx.startsWith(base)) break; page = list(nx) ?: break; onPage(page.data) }
+    }
+
     /** Hasta 75 cartas por petición, por edición y número o por nombre. */
     suspend fun collection(ids: List<JsonObject>): SfList {
         val all = mutableListOf<SfCard>(); val nf = mutableListOf<JsonObject>()
