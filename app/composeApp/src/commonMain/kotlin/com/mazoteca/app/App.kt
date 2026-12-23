@@ -38,6 +38,7 @@ sealed interface Route {
     }
     data class AddCard(val name: String = "", val editId: String? = null) : Route
     data object Import : Route
+    data class Scan(val deck: String? = null) : Route
     data class List(val kind: String) : Route
 }
 
@@ -69,6 +70,9 @@ fun App() {
                     }
                 }
             },
+            floatingActionButton = {
+                if (top == null && tab in setOf(Tab.Inicio, Tab.Coleccion, Tab.Decks)) ExtendedFloatingActionButton(onClick = { go(Route.Scan()) }, containerColor = Ink.acc, contentColor = Ink.onAcc, icon = { Icon(Icons.Default.PhotoCamera, "Escanear cartas") }, text = { Text("Escanear") })
+            },
             snackbarHost = { ToastHost(app) },
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(if (tab == Tab.Vidas && top == null) PaddingValues(0.dp) else pad)) {
@@ -85,6 +89,7 @@ fun App() {
                     is Route.CardView -> CardScreen(app, nav, top)
                     is Route.AddCard -> AddCardScreen(app, nav, top)
                     Route.Import -> ImportScreen(app, nav)
+                    is Route.Scan -> com.mazoteca.app.scan.ScanScreen(app, nav, top.deck)
                     is Route.List -> ListScreen(app, nav, top.kind)
                 }
             }

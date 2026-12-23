@@ -14,4 +14,6 @@ actual object Files {
 actual fun nowMs(): Long = System.currentTimeMillis()
 actual fun shareText(title: String, text: String) { println("COMPARTIR $title\n$text") }
 actual fun shareFile(fileName: String, mime: String, text: String) { File(DesktopDir.dir, fileName).writeText(text) }
-actual fun httpClient(): HttpClient = HttpClient(OkHttp)
+/** Las pruebas ponen aquí un Scryfall de mentira. */
+object DesktopHttp { var client: HttpClient? = null }
+actual fun httpClient(): HttpClient = DesktopHttp.client ?: HttpClient(OkHttp)

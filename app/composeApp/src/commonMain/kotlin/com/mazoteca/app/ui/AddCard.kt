@@ -82,6 +82,7 @@ fun AddCardScreen(app: AppState, nav: Nav, r: Route.AddCard) {
                     trailingIcon = { IconButton(onClick = { find(name) }) { Icon(Icons.Default.Search, "Buscar") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { find(name) }))
                 sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { name = s; find(s) }.padding(vertical = 10.dp), fontWeight = FontWeight.SemiBold) }
+                TextButton(onClick = { nav.go(Route.Scan()) }) { Text("Escanear con la cámara") }
                 TextButton(onClick = { nav.go(Route.Import) }) { Text("¿Muchas a la vez? Pegar lista o subir respaldo") }
             } else Text("${edit.n} · ${plural(edit.q, "copia", "copias")}. Elige la edición tocando su imagen.", color = Ink.mut)
             if (busy && ps.isEmpty()) Status("Buscando ediciones…")

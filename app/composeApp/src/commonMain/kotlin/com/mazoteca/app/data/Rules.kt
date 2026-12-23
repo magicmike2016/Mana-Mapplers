@@ -8,9 +8,12 @@ data class DeckStat(val total: Int, val have: Int, val free: Int, val busy: Int,
 data class Lack(val k: String, val lack: Int, val by: List<Pair<Deck, Int>>)
 data class Spare(val k: String, val own: Int, val ask: Int, val spare: Int)
 
+/** En Commander, el side deck son "posibles cartas": no cuentan ni apartan copias (igual que en la web). */
+fun Deck.isMaybe(c: DeckCard) = c.s == "S" && fmt == "Commander"
+
 fun needOf(d: Deck): LinkedHashMap<String, Need> {
     val m = LinkedHashMap<String, Need>()
-    for (c in d.cards) { val k = keyOf(c.n); val o = m[k]; if (o != null) o.q += c.q else m[k] = Need(c.n, c.q) }
+    for (c in d.cards) { if (d.isMaybe(c)) continue; val k = keyOf(c.n); val o = m[k]; if (o != null) o.q += c.q else m[k] = Need(c.n, c.q) }
     return m
 }
 
@@ -163,6 +166,27 @@ fun Store.unbuild(id: String): Store {
     return copy(decks = decks + (id to d.copy(built = false, alloc = emptyMap())))
 }
 
+/** Agrega copias a la lista de un deck. Si está armado y la carta está libre, entra directo. */
+fun Store.addToDeck(id: String, name: String, q: Int, sec: String = ""): Store {
+    val d = decks[id] ?: return this
+    val k = keyOf(name)
+    val i = d.cards.indexOfFirst { keyOf(it.n) == k && it.s == sec }
+    val cards = if (i >= 0) d.cards.mapIndexed { j, c -> if (j == i) c.copy(q = c.q + q) else c } else d.cards + DeckCard(name, q, sec)
+    val nd = d.copy(cards = cards)
+    var s = copy(decks = decks + (id to nd))
+    if (d.built && !nd.isMaybe(DeckCard(name, 1, sec))) {
+        val t = minOf(q, Index(s).free(k))
+        if (t > 0) s = s.copy(decks = s.decks + (id to nd.copy(alloc = nd.alloc + (k to (nd.alloc[k] ?: 0) + t))))
+    }
+    return s.reconcile()
+}
+
+fun Store.takeFromDeck(id: String, name: String, q: Int, sec: String = ""): Store {
+    val d = decks[id] ?: return this
+    val k = keyOf(name)
+    return copy(decks = decks + (id to d.copy(cards = d.cards.mapNotNull { c -> if (keyOf(c.n) == k && c.s == sec) c.copy(q = c.q - q).takeIf { it.q > 0 } else c }))).reconcile()
+}
+
 fun Store.putDeck(d: Deck) = copy(decks = decks + (d.id to d)).reconcile()
 fun Store.deleteDeck(id: String) = copy(decks = decks - id)
 
@@ -181,8 +205,8 @@ fun parseList(text: String, all: Boolean = false): Parsed {
         if (l.isEmpty()) { if (sec == "C") sec = ""; continue }
         val h = l.replace(Regex("^(//|#)\\s*"), "").replace(Regex("[:\\s]*(\\(\\d+\\))?:?$"), "").lowercase()
         if (HEADERS.matches(h)) {
-            about = h == "about"; skip = !all && Regex("^(maybe|consider|token)").containsMatchIn(h)
-            sec = if (Regex("^com(mander|andante)").containsMatchIn(h)) "C" else if (h == "sideboard") "S" else ""
+            about = h == "about"; skip = !all && Regex("^token").containsMatchIn(h)
+            sec = if (Regex("^com(mander|andante)").containsMatchIn(h)) "C" else if (Regex("^(sideboard|maybe|consider)").containsMatchIn(h)) "S" else ""
             continue
         }
         if (about) { Regex("^name\\s+(.+)", RegexOption.IGNORE_CASE).find(l)?.let { name = it.groupValues[1] }; continue }

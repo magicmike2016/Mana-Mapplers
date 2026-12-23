@@ -81,7 +81,7 @@ class Scryfall(private val http: HttpClient) {
 
     suspend fun named(name: String): SfCard? = call(base + "cards/named?exact=" + name.split(" // ")[0].encodeURLParameter(), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
     suspend fun fuzzy(name: String): SfCard? = call(base + "cards/named?fuzzy=" + name.encodeURLParameter(), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
-    suspend fun print(set: String, num: String): SfCard? = call(base + "cards/${set.lowercase().encodeURLPathPart()}/${num.encodeURLPathPart()}", true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
+    suspend fun print(set: String, num: String, lang: String? = null): SfCard? = call(base + "cards/${set.lowercase().encodeURLPathPart()}/${num.encodeURLPathPart()}" + (lang?.let { "/$it" } ?: ""), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
 
     suspend fun autocomplete(q: String): List<String> {
         val r = call(base + "cards/autocomplete?q=" + q.encodeURLParameter(), false) ?: return emptyList()
@@ -114,6 +114,9 @@ class Scryfall(private val http: HttpClient) {
         }
         return SfList(all, not_found = nf)
     }
+
+    /** Códigos de todas las ediciones, para corregir lo que lee la cámara. */
+    suspend fun setCodes(): List<String> = call(base + "sets", true)?.let { r -> json.parseToJsonElement(r.bodyAsText()).jsonObject["data"]?.jsonArray?.mapNotNull { it.jsonObject["code"]?.jsonPrimitive?.content?.uppercase() } } ?: emptyList()
 
     suspend fun usdToMxn(): Double? = try {
         val r = http.get("https://api.frankfurter.dev/v1/latest?from=USD&to=MXN") { header(HttpHeaders.Accept, "application/json") }

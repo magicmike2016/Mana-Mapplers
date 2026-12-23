@@ -100,6 +100,6 @@ fun HomeScreen(app: AppState, nav: Nav) {
                 }
             }
         }
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(96.dp))
     }
 }

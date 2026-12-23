@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -84,6 +86,8 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     var editing by remember { mutableStateOf<Int?>(null) }
     var counters by remember { mutableStateOf<Int?>(null) }
     var dice by remember { mutableStateOf(false) }
+    var rollNow by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf<LifeGame?>(null) }
     KeepScreenOn()
     fun set(g: LifeGame) {
         // anota frase cuando alguien acaba de morir
@@ -95,31 +99,37 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
         game = g.copy(deaths = deaths); saveGame(game!!)
     }
     val g = game
-    if (g == null) { Setup(app, null, onExit) { set(it) }; return }
+    if (g == null) { Setup(app, last, onExit) { set(it) }; return }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Table(g.players.size) { i, rot ->
             PlayerPanel(g.players[i], g.deaths[i], rot,
                 onLife = { d -> set(g.copy(players = g.players.toMutableList().also { it[i] = it[i].copy(life = it[i].life + d) })) },
                 onCounters = { counters = i }, onEdit = { editing = i })
         }
-        // botón central
-        FilledIconButton(onClick = { menu = true }, Modifier.align(Alignment.Center).size(56.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Ink.bg, contentColor = Ink.acc)) {
-            Icon(Icons.Default.Menu, "Menú de la partida")
+        // menú y D20 al centro de la mesa, siempre a la mano
+        val mid: @Composable () -> Unit = {
+            FilledIconButton(onClick = { menu = true }, Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(containerColor = Ink.bg, contentColor = Ink.acc)) { Icon(Icons.Default.Menu, "Menú de la partida") }
+            Box(Modifier.size(52.dp).clip(CircleShape).background(Ink.bg).clickable(onClickLabel = "Tirar D20") { rollNow = true; dice = true }.semantics { contentDescription = "Tirar D20" }, contentAlignment = Alignment.Center) { D20Shape("20", 40.dp) }
+        }
+        when (g.players.size) {
+            1 -> Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { mid() }
+            2 -> Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(12.dp)) { mid() }
+            else -> Column(Modifier.align(Alignment.Center), verticalArrangement = Arrangement.spacedBy(8.dp)) { mid() }
         }
     }
     if (menu) ModalSheet({ menu = false }) {
         Text("Partida", fontSize = 22.sp, fontWeight = FontWeight.Black)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Primary("Dado y moneda", Modifier.weight(1f)) { menu = false; dice = true }
+            Primary("Dado y moneda", Modifier.weight(1f)) { menu = false; rollNow = false; dice = true }
             Secondary("Reiniciar vidas", Modifier.weight(1f)) { menu = false; set(newGame(g.players.size, g.start, g.players)) }
         }
-        Secondary("Nueva partida (jugadores y comandantes)", Modifier.fillMaxWidth()) { menu = false; game = null }
+        Secondary("Nueva partida (jugadores y comandantes)", Modifier.fillMaxWidth()) { menu = false; last = g; game = null }
         Secondary("Salir del contador", Modifier.fillMaxWidth()) { menu = false; onExit() }
         Status("La partida se guarda sola; si sales, sigue aquí cuando regreses.")
     }
     editing?.let { i -> PlayerEditor(app, g.players[i], { editing = null }) { p -> set(g.copy(players = g.players.toMutableList().also { it[i] = p })); editing = null } }
     counters?.let { i -> CountersSheet(g, i, { counters = null }) { set(it) } }
-    if (dice) DiceSheet { dice = false }
+    if (dice) DiceSheet(g.players.map { it.name }, rollNow) { dice = false }
 }
 
 /** Acomoda a los jugadores alrededor de la mesa: los de los lados miran hacia afuera. */
@@ -191,7 +201,7 @@ fun PlayerPanel(p: Player, death: String?, rot: Int, onLife: (Int) -> Unit, onCo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModalSheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, containerColor = Color(0xFF0F1F25)) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xFF0F1F25)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
@@ -228,28 +238,6 @@ fun CountersSheet(g: LifeGame, i: Int, onClose: () -> Unit, onSet: (LifeGame) ->
     }
 }
 
-@Composable
-fun DiceSheet(onClose: () -> Unit) {
-    var result by remember { mutableStateOf<String?>(null) }
-    var rolling by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun roll(f: () -> String) { scope.launch { rolling = true; repeat(8) { result = f(); delay(60L + it * 15) }; result = f(); rolling = false } }
-    ModalSheet(onClose) {
-        Text("Dado y moneda", fontSize = 22.sp, fontWeight = FontWeight.Black)
-        Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(18.dp)).background(Ink.surface), contentAlignment = Alignment.Center) {
-            Text(result ?: "Toca un botón", fontSize = if (result != null && result!!.length <= 4) 64.sp else 26.sp, fontWeight = FontWeight.Black, color = if (rolling) Ink.mut else Ink.acc)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Primary("Dado de 6", Modifier.weight(1f)) { roll { "${Random.nextInt(1, 7)}" } }
-            Primary("Dado de 20", Modifier.weight(1f)) { roll { "${Random.nextInt(1, 21)}" } }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Secondary("Moneda", Modifier.weight(1f)) { roll { if (Random.nextBoolean()) "Cara" else "Cruz" } }
-            Secondary("¿Quién empieza?", Modifier.weight(1f)) { roll { "Jugador ${Random.nextInt(1, 7)}" } }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame) -> Unit) {
@@ -265,7 +253,7 @@ fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame)
         Text("Vidas iniciales", fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(20, 25, 30, 40).forEach { Pill("$it", start == it) { start = it } } }
         Status("Commander se juega con 40. Al empezar, toca el nombre de cada jugador para cambiarlo y elegir su comandante.")
-        Primary("Empezar", Modifier.fillMaxWidth()) { onStart(newGame(n, start, (Files.read("vidas-nombres.json")?.let { runCatching { json.decodeFromString(LifeGame.serializer(), it) }.getOrNull()?.players }) ?: emptyList())) }
+        Primary("Empezar", Modifier.fillMaxWidth()) { onStart(newGame(n, start, old?.players ?: emptyList())) }
     }
 }
 

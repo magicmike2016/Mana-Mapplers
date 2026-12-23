@@ -2,15 +2,16 @@
 
 Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
 
-## Qué trae esta versión (0.1)
+## Qué trae esta versión (0.3)
 
 - **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
 - **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
 - **Agregar carta**: buscador con sugerencias, todas las ediciones con imagen, código y número, acabado, idioma, estado y cantidad.
 - **Decks**: portada con el comandante, valor y lo que falta comprar, armar, desarmar, meter libres, editar, exportar `.txt` y `.csv`, eliminar.
+- **Escáner con la cámara**: lee el código y número de la carta (o su nombre) en el teléfono, con ML Kit en Android y Vision en iPhone. Guarda en la colección, en un deck o en posibles cartas. Modo seguido para escanear muchas.
 - **Choques, Faltantes y Dobles**, con la misma lógica que la web.
 - **Importar**: pegar listas de ManaBox, Moxfield o Archidekt, o pegar el respaldo de la web para pasar tus datos.
-- **Contador de vidas** de 1 a 6 jugadores: nombre, color y comandante de fondo, veneno, daño de comandante, frases al morir, dado y moneda. La pantalla no se apaga mientras juegas.
+- **Contador de vidas** de 1 a 6 jugadores: nombre, color y comandante de fondo, veneno, daño de comandante, frases al morir, D20 al centro de la mesa, D6, moneda y quién empieza. La pantalla no se apaga mientras juegas.
 
 Los datos usan el mismo formato que la web (`{app, v, cards, decks}`), así que el respaldo y Google Drive son compatibles.
 
@@ -49,4 +50,4 @@ Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si c
 
 ## Siguiente
 
-Sincronizar con Google Drive (la misma cuenta que la web), escáner con la cámara, ideas, arma tu mazo, análisis y compartir por enlace.
+Sincronizar con Google Drive (la misma cuenta que la web), selección múltiple, álbum, reglas de Commander, ideas, arma tu mazo, análisis y compartir por enlace.

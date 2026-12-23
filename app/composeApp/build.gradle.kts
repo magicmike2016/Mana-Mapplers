@@ -39,6 +39,11 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.activity.compose)
+            implementation(libs.camera.camera2)
+            implementation(libs.camera.lifecycle)
+            implementation(libs.camera.view)
+            implementation(libs.camera.mlkit)
+            implementation(libs.mlkit.text)
             implementation(libs.ktor.okhttp)
             implementation(libs.coroutines.android)
         }
@@ -52,6 +57,7 @@ kotlin {
         val desktopTest by getting {
             dependencies {
                 implementation(compose.desktop.uiTestJUnit4)
+                implementation(libs.ktor.mock)
                 implementation(compose.desktop.currentOs)
             }
         }
@@ -73,8 +79,10 @@ android {
         applicationId = "com.mazoteca.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
+        // Teléfonos reales; deja fuera emuladores viejos para que el APK pese menos
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // La llave de firma NO va en el repositorio. Gradle la busca en keystore.properties
     // (junto a este proyecto) o en la ruta que diga la variable MAZOTECA_KEYSTORE_PROPS.

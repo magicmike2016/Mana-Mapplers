@@ -70,7 +70,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
         for (c in store.cards.values) usd(c)?.let { t += it * c.q; any = true }
         return if (any) t * fx!! else null }
     fun deckValue(d: Deck): Pair<Double, Double>? { if (fx == null) return null; var t = 0.0; var b = 0.0; var any = false
-        for (c in d.cards) { val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
+        for (c in d.cards) { if (d.isMaybe(c)) continue; val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
         return if (any) (t * fx!!) to (b * fx!!) else null }
 
     fun refreshPrices(extra: List<Card> = emptyList()) {

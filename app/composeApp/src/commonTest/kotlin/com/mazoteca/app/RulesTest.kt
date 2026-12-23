@@ -67,7 +67,7 @@ class RulesTest {
             1 Counterspell
         """.trimIndent())
         assertEquals("Goblins", p.name)
-        assertEquals(listOf("Krenko, Mob Boss", "Sol Ring", "Lightning Bolt", "Opt"), p.cards.map { it.n })
+        assertEquals(listOf("Krenko, Mob Boss", "Sol Ring", "Lightning Bolt", "Opt", "Counterspell"), p.cards.map { it.n })
         assertEquals("C", p.cards[0].sec)
         assertEquals(Triple("C21", "263", "foil"), Triple(p.cards[1].set, p.cards[1].num, p.cards[1].f))
         assertEquals(3, p.cards[2].q)

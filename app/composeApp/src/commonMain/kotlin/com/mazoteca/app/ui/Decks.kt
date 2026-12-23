@@ -27,7 +27,7 @@ import com.mazoteca.app.data.*
 @Composable
 fun DecksScreen(app: AppState, nav: Nav) {
     val x = app.x
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Tus decks", fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 4.dp))
@@ -84,10 +84,11 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
                     if (d.built) {
                         if (s.free > 0) Primary("Meter ${s.free} libres") { app.change("${d.name}: ${plural(s.free, "carta metida", "cartas metidas")}.") { it.build(id) } }
                         Secondary("Desarmar") { app.change("${d.name}: desarmado. Sus cartas quedaron libres.") { it.unbuild(id) } }
-                    } else Primary("Armar con ${s.free} libres") { app.change("${d.name}: armado.") { it.build(id) } }
+                    } else if (s.total > 0) Primary("Armar con ${s.free} libres") { app.change("${d.name}: armado.") { it.build(id) } }
                 }
             }
-            val groups = listOf("Comandante" to d.cards.filter { it.s == "C" }, "Deck" to d.cards.filter { it.s == "" }, "Sideboard" to d.cards.filter { it.s == "S" })
+            item { Secondary("Escanear cartas a este deck", Modifier.fillMaxWidth()) { nav.go(Route.Scan(id)) } }
+            val groups = listOf("Comandante" to d.cards.filter { it.s == "C" }, "Deck" to d.cards.filter { it.s == "" }, (if (d.fmt == "Commander") "Posibles cartas" else "Sideboard") to d.cards.filter { it.s == "S" })
             val shown = groups.map { (t, cs) -> t to cs.sortedBy { it.n } }.filter { it.second.isNotEmpty() }
             val refs = shown.flatMap { it.second }.map { CardRef(keyOf(it.n)) }
             var first = 0
