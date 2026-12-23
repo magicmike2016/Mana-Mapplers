@@ -12,7 +12,7 @@ import kotlinx.serialization.json.*
 
 object GoogleConfig {
     /** ID de cliente de iOS, de Google Cloud (es público). Vacío: el botón de Google avisa que falta configurarlo. */
-    const val IOS_CLIENT_ID = ""
+    const val IOS_CLIENT_ID = "9211625238-e5junmabnbpkan59fqvh0bivjssa84bt.apps.googleusercontent.com"
     const val SCOPE = "https://www.googleapis.com/auth/drive.appdata"
 }
 
