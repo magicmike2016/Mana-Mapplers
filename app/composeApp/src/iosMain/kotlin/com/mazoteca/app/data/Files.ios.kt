@@ -46,20 +46,24 @@ actual fun shareFile(fileName: String, mime: String, text: String) {
     present(listOf(NSURL.fileURLWithPath(path)))
 }
 
-private object Picker : NSObject(), UIDocumentPickerDelegateProtocol {
-    var wait: ((String?) -> Unit)? = null
+/** Clase y no object: el compilador de iPhone no acepta un object que hereda de NSObject. */
+private class Picker(private var wait: ((String?) -> Unit)?) : NSObject(), UIDocumentPickerDelegateProtocol {
     @OptIn(ExperimentalForeignApi::class)
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
         val u = didPickDocumentsAtURLs.firstOrNull() as? NSURL
         val t = u?.let { NSString.stringWithContentsOfURL(it, NSUTF8StringEncoding, null) ?: NSString.stringWithContentsOfURL(it, NSISOLatin1StringEncoding, null) }
-        wait?.invoke(t); wait = null
+        done(t)
     }
-    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) { wait?.invoke(null); wait = null }
+    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) { done(null) }
+    private fun done(t: String?) { val f = wait; wait = null; picker = null; f?.invoke(t) }
 }
+/** iOS no retiene al delegado; se guarda aquí mientras el selector está abierto. */
+private var picker: Picker? = null
+
 actual fun pickTextFile(onText: (String?) -> Unit) {
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return onText(null)
-    Picker.wait = onText
-    root.presentViewController(UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeText, UTTypeCommaSeparatedText, UTTypeJSON, UTTypeData), asCopy = true).apply { delegate = Picker }, true, null)
+    val p = Picker(onText); picker = p
+    root.presentViewController(UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeText, UTTypeCommaSeparatedText, UTTypeJSON, UTTypeData), asCopy = true).apply { delegate = p }, true, null)
 }
 
 /* deflate sin encabezado, igual que la web (es lo que Apple llama Zlib) */
