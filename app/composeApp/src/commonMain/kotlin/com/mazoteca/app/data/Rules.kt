@@ -187,6 +187,29 @@ fun Store.takeFromDeck(id: String, name: String, q: Int, sec: String = ""): Stor
     return copy(decks = decks + (id to d.copy(cards = d.cards.mapNotNull { c -> if (keyOf(c.n) == k && c.s == sec) c.copy(q = c.q - q).takeIf { it.q > 0 } else c }))).reconcile()
 }
 
+/** Pasa copias de una sección a otra: "" deck, "S" posibles o side, "C" comandante. */
+fun Store.moveInDeck(id: String, name: String, from: String, to: String, q: Int): Store {
+    val d = decks[id] ?: return this
+    val k = keyOf(name)
+    val n = minOf(q, d.cards.firstOrNull { keyOf(it.n) == k && it.s == from }?.q ?: return this)
+    var s = this
+    // caben 2 comandantes (Partner, Background); si ya hay 2, el anterior regresa al deck
+    if (to == "C") d.cards.filter { it.s == "C" }.let { cs -> if (cs.size >= 2) s = s.moveInDeck(id, cs[0].n, "C", "", cs[0].q) }
+    val cards = s.decks[id]!!.cards.mapNotNull { c -> if (keyOf(c.n) == k && c.s == from) c.copy(q = c.q - n).takeIf { it.q > 0 } else c }
+    return s.copy(decks = s.decks + (id to s.decks[id]!!.copy(cards = cards))).addToDeck(id, name, n, to)
+}
+
+/** Pone una carta como comandante; si ya está en el deck, la mueve en vez de duplicarla. */
+fun Store.setCommander(id: String, name: String): Store {
+    val d = decks[id] ?: return this
+    val k = keyOf(name)
+    if (d.cards.any { keyOf(it.n) == k && it.s == "C" }) return this
+    val from = d.cards.firstOrNull { keyOf(it.n) == k }
+    if (from != null) return moveInDeck(id, name, from.s, "C", 1)
+    val cs = d.cards.filter { it.s == "C" }
+    return (if (cs.size >= 2) moveInDeck(id, cs[0].n, "C", "", cs[0].q) else this).addToDeck(id, name, 1, "C")
+}
+
 fun Store.putDeck(d: Deck) = copy(decks = decks + (d.id to d)).reconcile()
 fun Store.deleteDeck(id: String) = copy(decks = decks - id)
 

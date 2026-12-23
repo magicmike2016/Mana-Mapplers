@@ -56,17 +56,6 @@ data class LifeGame(val start: Int = 40, val players: List<Player> = emptyList()
 
 val PLAYER_COLORS = listOf(0xFF8A2F5C, 0xFF1F6F8B, 0xFF2F6B4F, 0xFFA63A2B, 0xFF8A6200, 0xFF3D4F8A)
 
-/** Frases para cuando alguien muere. Todas escritas para Mazoteca. */
-val DEATH_LINES = listOf(
-    "Se fue a la pila de descarte de la vida.", "Tapped out. Para siempre.", "Ni el Sol Ring lo salvó.",
-    "Mulligan a la siguiente partida.", "Murió como vivió: con la mano llena de tierras.", "F en el chat del cementerio.",
-    "Exiliado de esta mesa.", "Su plan era perfecto… para el turno 12.", "Le faltó un counterspell.", "Ya puede ir por las pizzas.",
-    "Sacrificado al dios del RNG.", "Game over. Barájalo y vuelve.", "Se le acabaron las vidas y las excusas.",
-    "Su comandante pidió cambio de jugador.", "Ahora es oficialmente el que reparte.", "Descansa en paz, en el fondo de la biblioteca.",
-)
-val POISON_LINES = listOf("Lo infectaron más que un resfriado de oficina.", "Diez venenos, cero antídotos.", "Phyrexia manda saludos.")
-val CMD_LINES = listOf("21 golpes del mismo comandante. Eso fue personal.", "Ese comandante le traía ganas.", "Comandante: 21. Víctima: 0.")
-
 fun Player.deadBy(): String? = when {
     life <= 0 -> "life"; poison >= 10 -> "poison"; cmd.values.any { it >= 21 } -> "cmd"; else -> null
 }
@@ -88,13 +77,14 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     var dice by remember { mutableStateOf(false) }
     var rollNow by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf<LifeGame?>(null) }
+    val bag = remember { PhraseBag() }
     KeepScreenOn()
     fun set(g: LifeGame) {
         // anota frase cuando alguien acaba de morir
         val deaths = g.deaths.toMutableMap()
         g.players.forEachIndexed { i, p ->
             val by = p.deadBy()
-            if (by == null) deaths.remove(i) else if (i !in deaths) deaths[i] = when (by) { "poison" -> POISON_LINES; "cmd" -> CMD_LINES; else -> DEATH_LINES }.random()
+            if (by == null) deaths.remove(i) else if (i !in deaths) deaths[i] = when (by) { "poison" -> bag.next("poison", POISON_LINES); "cmd" -> bag.next("cmd", CMD_LINES); else -> bag.next("life", DEATH_LINES) }
         }
         game = g.copy(deaths = deaths); saveGame(game!!)
     }

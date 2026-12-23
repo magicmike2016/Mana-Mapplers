@@ -23,7 +23,7 @@ class ScanScreenTest {
     private fun saved() = json.decodeFromString(Store.serializer(), Files.read("mazoteca.json")!!)
 
     private fun mock() {
-        DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazo-scan-" + System.nanoTime()).apply { mkdirs() }
+        DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazo-scan-" + System.nanoTime()).apply { mkdirs() }; Files.write("cuenta.json", "{\"kind\":\"local\"}")
         DesktopHttp.client = HttpClient(MockEngine { r ->
             val u = r.url.toString().decodeURLPart(); val h = headersOf(HttpHeaders.ContentType, "application/json")
             when {

@@ -8,11 +8,15 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.*
 
-@Serializable data class Price(val u: Double? = null, val f: Double? = null, val e: Double? = null, val i: String? = null, val t: Long = 0)
+/** [ty]: tipo principal de la carta (Creature, Instant…), para separar el deck. Vacío: Scryfall no la encontró. */
+@Serializable data class Price(val u: Double? = null, val f: Double? = null, val e: Double? = null, val i: String? = null, val t: Long = 0, val ty: String? = null)
 
 /** Todo el estado de la app: colección, decks, precios. Guarda en el teléfono en cada cambio. */
 class AppState(private val scope: CoroutineScope, http: HttpClient) {
     val sf = Scryfall(http)
+    /** null: todavía no elige cómo entrar. */
+    var account by mutableStateOf(Files.read("cuenta.json")?.let { runCatching { json.decodeFromString(Account.serializer(), it) }.getOrNull() })
+        private set
     var store by mutableStateOf(load())
         private set
     val x by derivedStateOf { Index(store) }
@@ -26,10 +30,13 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
     private var undo: Store? = null
     private var saveJob: Job? = null
     private var priceJob: Job? = null
+    private var priceAgain = false
+    val sync = Sync(scope, http, this)
+    private val file get() = account?.file ?: "mazoteca.json"
 
     data class Toast(val text: String, val canUndo: Boolean, val id: Long = nowMs())
 
-    private fun load(): Store = Files.read("mazoteca.json")?.let { runCatching { json.decodeFromString(Store.serializer(), it) }.getOrNull() } ?: Store()
+    private fun load(): Store = Files.read(account?.file ?: "mazoteca.json")?.let { runCatching { json.decodeFromString(Store.serializer(), it) }.getOrNull() } ?: Store()
     private fun loadPrices(): Map<String, Price> = Files.read("precios.json")?.let { runCatching { json.decodeFromString(MapSerializer(String.serializer(), Price.serializer()), it) }.getOrNull() } ?: emptyMap()
 
     /** Cambia la colección, guarda y ofrece deshacer. */
@@ -38,12 +45,27 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
         store = f(store).reconcile()
         if (undoable) undo = before
         if (msg != null) toast = Toast(msg, undoable)
-        saveJob?.cancel()
-        saveJob = scope.launch(Dispatchers.Default) { delay(300); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), store)) }
+        save(300); sync.touched()
         refreshPrices()
     }
 
-    fun undoLast() { val u = undo ?: return; undo = null; store = u; toast = Toast("Cambio deshecho.", false); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), store)) }
+    private fun save(wait: Long = 0) {
+        val f = file; saveJob?.cancel()
+        if (wait == 0L) { Files.write(f, exportJson()); return }
+        saveJob = scope.launch(Dispatchers.Default) { delay(wait); Files.write(f, exportJson()) }
+    }
+
+    /** Cambia de cuenta: cada una tiene su propio archivo. */
+    fun open(a: Account?) {
+        if (saveJob?.isActive == true) save()
+        account = a; Files.write("cuenta.json", if (a == null) "" else json.encodeToString(Account.serializer(), a))
+        undo = null; toast = null; store = load(); refreshPrices()
+    }
+    fun rename(email: String) { account = account?.copy(email = email)?.also { Files.write("cuenta.json", json.encodeToString(Account.serializer(), it)) } }
+    /** Reemplaza la colección con la que llegó de Drive (o de la cuenta anterior). */
+    fun adopt(s: Store) { undo = null; toast = null; store = s.reconcile(); save(); refreshPrices() }
+
+    fun undoLast() { val u = undo ?: return; undo = null; store = u; toast = Toast("Cambio deshecho.", false); save(); sync.touched() }
 
     /** Reemplaza todo (restaurar respaldo). */
     fun replaceAll(s: Store, msg: String) = change(msg) { s }
@@ -57,6 +79,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
         val e = prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)] ?: return null
         return when (c.f) { "foil" -> e.f ?: e.u; "etched" -> e.e ?: e.f ?: e.u; else -> e.u ?: e.f ?: e.e }
     }
+    fun typeOf(k: String): String = if (k in BASIC) "Land" else x.prints[k].orEmpty().firstNotNullOfOrNull { prices[priceKey(it.second)]?.ty?.ifEmpty { null } } ?: prices["n:$k"]?.ty ?: ""
     fun image(c: Card): String? = (prices[priceKey(c)] ?: prices["n:" + keyOf(c.n)])?.i
 
     /** El precio de una carta por nombre: el de la copia que tienes o la edición más barata. */
@@ -74,7 +97,8 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
         return if (any) (t * fx!!) to (b * fx!!) else null }
 
     fun refreshPrices(extra: List<Card> = emptyList()) {
-        if (priceJob?.isActive == true) return
+        if (priceJob?.isActive == true) { priceAgain = true; return }
+        priceAgain = false
         priceJob = scope.launch {
             val now = nowMs(); val day = 86_400_000L
             val want = LinkedHashMap<String, Card>()
@@ -82,7 +106,7 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
             for (l in x.missing(true)) want["n:" + l.k] = Card(x.nameOf(l.k))
             for (d in store.decks.values) for (c in d.cards) if (keyOf(c.n) !in x.own) want["n:" + keyOf(c.n)] = Card(c.n)
             for (c in extra) want[priceKey(c)] = c
-            val need = want.filter { (k, _) -> (prices[k]?.t ?: 0) < now - day }
+            val need = want.filter { (k, _) -> (prices[k]?.t ?: 0) < now - day || prices[k]?.ty == null }
             if (fx == null || (Files.read("fx-t.txt")?.toLongOrNull() ?: 0) < now - day) {
                 sf.usdToMxn()?.let { fx = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", now.toString()) }
             }
@@ -93,13 +117,15 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
                 val p = prices.toMutableMap()
                 for (sc in got.data) {
                     fun d(s: String?) = s?.toDoubleOrNull()
-                    val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), now)
+                    val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), now, mainType(sc.type_line ?: sc.card_faces?.firstOrNull()?.type_line ?: ""))
                     p["${sc.set.uppercase()}/${sc.collector_number}"] = pr
                     val nk = "n:" + keyOf(sc.name)
                     if ((p[nk]?.t ?: 0) < now) p[nk] = pr
                 }
-                for ((k, _) in need) if (k !in p || p[k]!!.t < now) p[k] = (p[k] ?: Price()).copy(t = now)
+                for ((k, _) in need) if (k !in p || p[k]!!.t < now) p[k] = (p[k] ?: Price()).let { it.copy(t = now, ty = it.ty ?: "") }
                 prices = p; priceMsg = null
+                // cartas que se agregaron mientras se consultaba
+                if (priceAgain) scope.launch { priceJob?.join(); if (priceAgain) refreshPrices() }
                 withContext(Dispatchers.Default) { Files.write("precios.json", json.encodeToString(MapSerializer(String.serializer(), Price.serializer()), p)); Files.write("precios-ok.txt", now.toString()) }
             } catch (e: Exception) {
                 priceMsg = (e.message ?: "No se pudo conectar con Scryfall.") + if (prices.isNotEmpty()) " Te muestro el último precio guardado." else ""
@@ -110,10 +136,14 @@ class AppState(private val scope: CoroutineScope, http: HttpClient) {
     /** Guarda precio e imagen de una carta que llegó por otra vía (búsqueda de ediciones). */
     fun remember(sc: SfCard) {
         fun d(s: String?) = s?.toDoubleOrNull()
-        val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), nowMs())
-        prices = prices + ("${sc.set.uppercase()}/${sc.collector_number}" to pr)
+        val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), nowMs(), mainType(sc.type_line ?: sc.card_faces?.firstOrNull()?.type_line ?: ""))
+        val nk = "n:" + keyOf(sc.name)
+        prices = prices + ("${sc.set.uppercase()}/${sc.collector_number}" to pr) + (if (prices[nk]?.i == null) mapOf(nk to pr) else emptyMap())
     }
 }
+
+val TYPES = listOf("Creature" to "Criaturas", "Planeswalker" to "Planeswalkers", "Battle" to "Batallas", "Instant" to "Instantáneos", "Sorcery" to "Conjuros", "Artifact" to "Artefactos", "Enchantment" to "Encantamientos", "Land" to "Tierras")
+fun mainType(line: String): String = line.split(" // ")[0].let { l -> TYPES.firstOrNull { it.first in l }?.first ?: "" }
 
 fun money(v: Double): String {
     val n = kotlin.math.round(v).toLong()

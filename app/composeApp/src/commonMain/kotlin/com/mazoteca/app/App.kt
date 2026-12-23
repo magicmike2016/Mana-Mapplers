@@ -40,6 +40,7 @@ sealed interface Route {
     data object Import : Route
     data class Scan(val deck: String? = null) : Route
     data class List(val kind: String) : Route
+    data class DeckAdd(val id: String) : Route
 }
 
 @Composable
@@ -51,6 +52,9 @@ fun App() {
     var tab by remember { mutableStateOf(Tab.Inicio) }
     val stack = remember { mutableStateListOf<Route>() }
     LaunchedEffect(Unit) { app.refreshPrices() }
+    // al abrir o volver a la app se revisa si hay cambios hechos en otro lado
+    OnResume { app.sync.soon() }
+    LaunchedEffect(app.account?.id, app.account?.kind) { stack.clear(); if (app.account == null) tab = Tab.Inicio }
 
     fun go(r: Route) { stack.add(r) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.size - 1) }
@@ -59,6 +63,8 @@ fun App() {
     PlatformBack(enabled = stack.isNotEmpty()) { back() }
 
     MazoTheme {
+        if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { WelcomeScreen(app) } }; return@MazoTheme }
+        ConflictDialog(app)
         val top = stack.lastOrNull()
         Scaffold(
             containerColor = Ink.bg,
@@ -85,6 +91,7 @@ fun App() {
                         Tab.Mas -> MoreScreen(app, nav)
                     }
                     is Route.DeckView -> DeckScreen(app, nav, top.id)
+                    is Route.DeckAdd -> DeckAddScreen(app, nav, top.id)
                     is Route.DeckEdit -> DeckEditScreen(app, nav, top.id)
                     is Route.CardView -> CardScreen(app, nav, top)
                     is Route.AddCard -> AddCardScreen(app, nav, top)
@@ -112,3 +119,6 @@ private fun ToastHost(app: AppState) {
 }
 
 @Composable expect fun PlatformBack(enabled: Boolean, onBack: () -> Unit)
+
+/** Cada vez que la app se abre o vuelve al frente. */
+@Composable expect fun OnResume(f: () -> Unit)

@@ -11,7 +11,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +60,7 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
     val x = app.x; val s = x.stat(d); val cmd = commanderOf(d); val v = app.deckValue(d)
     var menu by remember { mutableStateOf(false) }
     var askDel by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         Bar(d.name, nav.back) {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Más opciones") }
@@ -82,13 +85,21 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
                 }
                 Row(Modifier.padding(vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (d.built) {
-                        if (s.free > 0) Primary("Meter ${s.free} libres") { app.change("${d.name}: ${plural(s.free, "carta metida", "cartas metidas")}.") { it.build(id) } }
+                        if (s.free > 0) Primary("Meter ${plural(s.free, "libre", "libres")}") { app.change("${d.name}: ${plural(s.free, "carta metida", "cartas metidas")}.") { it.build(id) } }
                         Secondary("Desarmar") { app.change("${d.name}: desarmado. Sus cartas quedaron libres.") { it.unbuild(id) } }
-                    } else if (s.total > 0) Primary("Armar con ${s.free} libres") { app.change("${d.name}: armado.") { it.build(id) } }
+                    } else if (s.total > 0) Primary("Armar con ${plural(s.free, "libre", "libres")}") { app.change("${d.name}: armado.") { it.build(id) } }
                 }
             }
-            item { Secondary("Escanear cartas a este deck", Modifier.fillMaxWidth()) { nav.go(Route.Scan(id)) } }
-            val groups = listOf("Comandante" to d.cards.filter { it.s == "C" }, "Deck" to d.cards.filter { it.s == "" }, (if (d.fmt == "Commander") "Posibles cartas" else "Sideboard") to d.cards.filter { it.s == "S" })
+            item {
+                Primary("+ Agregar cartas", Modifier.fillMaxWidth()) { nav.go(Route.DeckAdd(id)) }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Secondary("Escanear", Modifier.weight(1f)) { nav.go(Route.Scan(id)) }
+                    if (d.cards.isNotEmpty()) Secondary(if (edit) "Terminar" else "Quitar o mover", Modifier.weight(1f), if (edit) Ink.acc else Ink.ink) { edit = !edit }
+                }
+                if (d.cards.isEmpty()) Text("Este deck todavía no tiene cartas. Búscalas, escanéalas, o pega una lista en ⋮ → Editar.", Modifier.padding(top = 16.dp), color = Ink.mut)
+            }
+            val main = d.cards.filter { it.s == "" }.groupBy { app.typeOf(keyOf(it.n)) }
+            val groups = listOf("Comandante" to d.cards.filter { it.s == "C" }) + TYPES.map { (t, l) -> l to main[t].orEmpty() } + listOf((if (main.keys == setOf("")) "Deck" else "Otras") to main[""].orEmpty(), (if (d.fmt == "Commander") "Posibles cartas" else "Sideboard") to d.cards.filter { it.s == "S" })
             val shown = groups.map { (t, cs) -> t to cs.sortedBy { it.n } }.filter { it.second.isNotEmpty() }
             val refs = shown.flatMap { it.second }.map { CardRef(keyOf(it.n)) }
             var first = 0
@@ -111,7 +122,22 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
                     Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(k, fromDeck = id, list = refs, start = base + i)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${c.q}", Modifier.width(30.dp), color = Ink.mut)
                         Column(Modifier.weight(1f)) { Text(c.n, fontWeight = FontWeight.SemiBold); Status(txt, col) }
-                        app.mxn(app.oneUsd(k))?.let { Status(it) }
+                        if (!edit) app.mxn(app.oneUsd(k))?.let { Status(it) }
+                        else {
+                            IconButton(onClick = { app.change("${c.n}: quitada.") { it.takeFromDeck(id, c.n, 1, c.s) } }) { Icon(Icons.Default.Remove, "Quitar ${c.n}") }
+                            IconButton(onClick = { app.change("${c.n}: una más.") { it.addToDeck(id, c.n, 1, c.s) } }) { Icon(Icons.Default.Add, "Una más de ${c.n}") }
+                            Box {
+                                var mv by remember { mutableStateOf(false) }
+                                IconButton(onClick = { mv = true }) { Icon(Icons.Default.MoreVert, "Mover ${c.n}") }
+                                DropdownMenu(mv, { mv = false }) {
+                                    val side = if (d.fmt == "Commander") "posibles cartas" else "sideboard"
+                                    if (c.s != "") DropdownMenuItem({ Text("Pasar al deck") }, onClick = { mv = false; app.change("${c.n}: pasada al deck.") { it.moveInDeck(id, c.n, c.s, "", c.q) } })
+                                    if (c.s != "S") DropdownMenuItem({ Text("Pasar a $side") }, onClick = { mv = false; app.change("${c.n}: pasada a $side.") { it.moveInDeck(id, c.n, c.s, "S", c.q) } })
+                                    if (c.s != "C" && d.fmt == "Commander") DropdownMenuItem({ Text("Hacer comandante") }, onClick = { mv = false; app.change("${c.n}: ahora es comandante.") { it.setCommander(id, c.n) } })
+                                    if (c.q > 1) DropdownMenuItem({ Text("Quitar las ${c.q}", color = Ink.hot) }, onClick = { mv = false; app.change("${c.n}: quitada.") { it.takeFromDeck(id, c.n, c.q, c.s) } })
+                                }
+                            }
+                        }
                     }
                     HorizontalDivider(color = Ink.line)
                 }
@@ -145,14 +171,15 @@ fun DeckEditScreen(app: AppState, nav: Nav, id: String?) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DECK_COLORS.forEachIndexed { i, c -> Box(Modifier.size(40.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(c)).clickable { col = i }.then(if (col == i) Modifier.padding(4.dp).clip(CircleShape).background(Ink.ink.copy(alpha = .35f)) else Modifier)) }
             }
-            OutlinedTextField(list, { list = it }, Modifier.fillMaxWidth().heightIn(min = 220.dp), label = { Text("Lista de cartas") }, placeholder = { Text("Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring") })
+            OutlinedTextField(list, { list = it }, Modifier.fillMaxWidth().heightIn(min = 220.dp), label = { Text("Lista de cartas (opcional)") }, placeholder = { Text("Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring") })
+            if (d == null) Status("Puedes dejarla vacía y agregar las cartas después, buscándolas o escaneándolas.")
             Status("Pega el texto que exportan ManaBox, Moxfield o Archidekt. Pon al comandante bajo una línea que diga Commander.")
             if (d == null) Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(built, { built = it }); Text("Ya lo tengo armado (aparta las cartas libres)") }
             err?.let { Text(it, color = Ink.hot) }
             Primary("Guardar", Modifier.fillMaxWidth()) {
                 val p = parseList(list)
                 if (name.isBlank()) { err = "Ponle nombre al deck."; return@Primary }
-                if (p.cards.isEmpty()) { err = "La lista está vacía."; return@Primary }
+                if (p.cards.isEmpty() && list.isNotBlank()) { err = "No encontré cartas en la lista."; return@Primary }
                 val nid = d?.id ?: newId()
                 val nd = (d ?: Deck(nid, name)).copy(name = name.trim(), fmt = fmt, col = col, cards = p.cards.map { DeckCard(it.n, it.q, it.sec) })
                 app.change("${nd.name}: guardado.") { s -> val s2 = s.putDeck(nd); if (d == null && built) s2.build(nid) else s2 }

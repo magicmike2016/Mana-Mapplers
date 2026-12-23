@@ -92,9 +92,8 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
         log.add(0, Scanned(c.n, "${c.s} #${c.c}" + if (c.f.isNotEmpty()) " · ${FINISH[c.f]}" else "", sc.img("small"), if (d.deck == null || d.also) c else null, d.deck, d.sec, c.q))
         msg = "✓ ${c.n}. ¡La siguiente!"; keepFinish = finish; next()
     }
-    fun onLines(all: List<OcrLine>, g: Guide) {
+    fun onReading(r: Reading) {
         if (hit != null || busy || picking) return
-        val r = readCard(all, g, sets)
         if (r.name == null && r.print == null) { if (++mem.blank > 6) mem.done = null; return }
         mem.blank = 0
         if (nowMs() < mem.wait) return
@@ -125,7 +124,7 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
             // Marco del tamaño de una carta, arriba para dejar lugar al panel
             val cw = minOf(maxWidth * .84f, (maxHeight * .53f) * (63f / 88f)); val ch = cw * (88f / 63f); val top = maxHeight * .1f + 8.dp
             val g = Guide(((maxWidth - cw) / 2 / maxWidth), top / maxHeight, ((maxWidth + cw) / 2 / maxWidth), (top + ch) / maxHeight)
-            CameraReader(Modifier.fillMaxSize(), torch, { cam = it }) { onLines(it, g) }
+            CameraReader(Modifier.fillMaxSize(), torch, g, hit == null && !busy && !picking, { cam = it }, { readCard(it, g, sets) }) { onReading(it) }
             if (cam == CamState.On) Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
                 drawRect(Color.Black.copy(alpha = .55f))
                 val o = Offset(size.width * g.l, size.height * g.t); val s = Size(size.width * (g.r - g.l), size.height * (g.b - g.t)); val rad = CornerRadius(14.dp.toPx())

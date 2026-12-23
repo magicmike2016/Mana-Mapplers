@@ -23,6 +23,7 @@ fun MoreScreen(app: AppState, nav: Nav) {
     val x = app.x
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Más", fontSize = 28.sp, fontWeight = FontWeight.Black)
+        AccountCard(app)
         listOf(Triple("choques", "Choques", "Cartas que piden dos o más decks y no te alcanzan · ${x.clashes().size}"),
             Triple("faltantes", "Faltantes", "Tu lista de compra con precios · ${x.missing(false).size}"),
             Triple("dobles", "Dobles", "Copias de más · ${x.doubles().size}")).forEach { (k, t, s) ->
@@ -34,7 +35,7 @@ fun MoreScreen(app: AppState, nav: Nav) {
             Column(Modifier.padding(16.dp)) { Text("Importar y respaldo", fontWeight = FontWeight.Bold, fontSize = 18.sp); Status("Pegar una lista, pasar tus datos de la web o guardar un respaldo") }
         }
         Spacer(Modifier.height(12.dp))
-        Status("Tus datos se guardan en este teléfono. Datos e imágenes de cartas: Scryfall. Mazoteca es contenido de fans no oficial permitido por la Fan Content Policy; no está aprobado por Wizards of the Coast.")
+        Status("Datos e imágenes de cartas: Scryfall. Mazoteca es contenido de fans no oficial permitido por la Fan Content Policy; no está aprobado por Wizards of the Coast.")
     }
 }
 
@@ -113,6 +114,12 @@ fun ImportScreen(app: AppState, nav: Nav) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Secondary("Copiar respaldo") { clip.setText(AnnotatedString(app.exportJson())); msg = "Respaldo copiado. Pégalo en la web o guárdalo donde quieras." to true }
                 Secondary("Compartir archivo") { shareFile("Mazoteca respaldo.json", "application/json", app.exportJson()) }
+            }
+            val old = remember { Files.read("respaldo-anterior.json") }
+            if (old != null) {
+                Text("Versión que no elegiste", fontWeight = FontWeight.Bold)
+                Status("La colección que quedó fuera cuando este teléfono y tu Drive eran distintos.")
+                Secondary("Compartir esa versión") { shareFile("Mazoteca version anterior.json", "application/json", old) }
             }
             Spacer(Modifier.height(30.dp))
         }

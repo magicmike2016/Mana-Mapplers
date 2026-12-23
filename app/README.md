@@ -2,13 +2,15 @@
 
 Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
 
-## Qué trae esta versión (0.3)
+## Qué trae esta versión (0.4)
 
 - **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
 - **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
 - **Agregar carta**: buscador con sugerencias, todas las ediciones con imagen, código y número, acabado, idioma, estado y cantidad.
 - **Decks**: portada con el comandante, valor y lo que falta comprar, armar, desarmar, meter libres, editar, exportar `.txt` y `.csv`, eliminar.
 - **Escáner con la cámara**: lee el código y número de la carta (o su nombre) en el teléfono, con ML Kit en Android y Vision en iPhone. Guarda en la colección, en un deck o en posibles cartas. Modo seguido para escanear muchas.
+- **Agregar al deck**: buscador en tu colección o en todas las cartas, con − y +; quitar, mover a posibles cartas o hacer comandante desde el deck.
+- **Cuentas**: entrar con Google (guarda en el Drive de cada persona, el mismo archivo que la web) o usar sin cuenta (solo en el teléfono).
 - **Choques, Faltantes y Dobles**, con la misma lógica que la web.
 - **Importar**: pegar listas de ManaBox, Moxfield o Archidekt, o pegar el respaldo de la web para pasar tus datos.
 - **Contador de vidas** de 1 a 6 jugadores: nombre, color y comandante de fondo, veneno, daño de comandante, frases al morir, D20 al centro de la mesa, D6, moneda y quién empieza. La pantalla no se apaga mientras juegas.
@@ -41,7 +43,15 @@ Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si c
 1. Instala Xcode y Java 17 (Temurin 17 en .pkg, desde adoptium.net). Con Java 25 no compila.
 2. Abre `app/iosApp/iosApp.xcodeproj`.
 3. En `iosApp/Configuration/Config.xcconfig` pon tu `TEAM_ID` (Xcode → Settings → Accounts). Con una cuenta de Apple gratuita puedes instalarla en tu propio iPhone por 7 días; para TestFlight o App Store necesitas Apple Developer.
-4. Elige tu iPhone o un simulador y presiona Run. La primera vez tarda porque compila la parte de Kotlin.
+4. Para probar el escáner usa Product → Scheme → Edit Scheme → Run → Build Configuration → **Release**: en Debug la parte de Kotlin va bastante más lenta.
+5. Elige tu iPhone o un simulador y presiona Run. La primera vez tarda porque compila la parte de Kotlin.
+
+## Entrar con Google
+
+En el mismo proyecto de Google Cloud que usa la web se crean dos clientes OAuth más (ninguno lleva secreto en el código):
+
+- **Android**: paquete `com.mazoteca.app` y la huella SHA-1 de la llave de firma. No se copia nada al código.
+- **iOS**: el Bundle ID que muestra Xcode. El ID de cliente que da Google va en `IOS_CLIENT_ID`, en `data/Account.kt`.
 
 ## Pruebas
 
@@ -50,4 +60,4 @@ Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si c
 
 ## Siguiente
 
-Sincronizar con Google Drive (la misma cuenta que la web), selección múltiple, álbum, reglas de Commander, ideas, arma tu mazo, análisis y compartir por enlace.
+Selección múltiple, álbum, reglas de Commander, ideas, arma tu mazo, análisis y compartir por enlace.

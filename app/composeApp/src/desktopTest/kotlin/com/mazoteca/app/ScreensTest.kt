@@ -18,7 +18,7 @@ class ScreensTest {
     private val out = File(System.getProperty("shots") ?: "build/shots").apply { mkdirs() }
 
     private fun seed() {
-        DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazoteca-shot-" + System.nanoTime()).apply { mkdirs() }
+        DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazoteca-shot-" + System.nanoTime()).apply { mkdirs() }; Files.write("cuenta.json", "{\"kind\":\"local\"}")
         var s = Store()
         listOf(Card("Sol Ring", "C21", "Commander 2021", "263", q = 2), Card("Sol Ring", "LEA", "Limited Edition Alpha", "270"), Card("Krenko, Mob Boss", "DDN", "Duel Decks", "1"),
             Card("Skullclamp", "C20", "Commander 2020", "1", "foil"), Card("Goblin Chieftain", q = 1), Card("Counterspell", q = 3), Card("Mountain", q = 10)).forEach { s = s.addCard(it) }

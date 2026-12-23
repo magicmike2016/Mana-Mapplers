@@ -55,26 +55,41 @@ fun DiceSheet(players: List<String>, rollNow: Boolean, onClose: () -> Unit) {
     var kind by remember { mutableStateOf("d20") }
     var table by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var heads0 by remember { mutableStateOf(0) }; var tails0 by remember { mutableStateOf(0) }
     val turn = remember { Animatable(0f) }; val zoom = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
-    fun roll(k: String, pick: () -> String, end: (String) -> Unit = {}) {
+    // El resultado se decide antes de girar; mientras gira solo se ve el movimiento
+    fun roll(k: String, sides: Int, result: Int = Random.nextInt(1, sides + 1), end: () -> Unit = {}) {
         if (job?.isActive == true) return
         kind = k; note = null; table = emptyList()
         job = scope.launch {
             launch { turn.snapTo(0f); turn.animateTo(720f, tween(1000, easing = FastOutSlowInEasing)) }
             launch { zoom.animateTo(.7f, tween(150)); zoom.animateTo(1.12f, tween(700)); zoom.animateTo(1f, spring(dampingRatio = .4f)) }
-            repeat(11) { face = pick(); delay(40L + it * 9) }
-            face = pick(); end(face)
+            repeat(11) { face = "${Random.nextInt(1, sides + 1)}"; delay(40L + it * 7) }
+            face = "$result"; end()
         }
     }
-    fun d20() = roll("d20", { "${Random.nextInt(1, 21)}" }) { note = when (it) { "20" -> CRIT_LINES.random(); "1" -> FAIL_LINES.random(); else -> null } }
+    fun d20() { val n = Random.nextInt(1, 21); roll("d20", 20, n) { note = when (n) { 20 -> CRIT_LINES.random(); 1 -> FAIL_LINES.random(); else -> null } } }
+    fun flip() {
+        if (job?.isActive == true) return
+        val heads = Random.nextBoolean()
+        kind = "coin"; note = null; table = emptyList()
+        job = scope.launch {
+            // Siempre arranca en Cara y da medias vueltas completas hasta caer en el lado que salió
+            turn.snapTo(0f)
+            launch { zoom.animateTo(1.25f, tween(550)); zoom.animateTo(1f, tween(550)) }
+            turn.animateTo(180f * (if (heads) 8 else 9), tween(1150, easing = LinearOutSlowInEasing))
+            if (heads) heads0++ else tails0++
+            note = if (heads) "Salió cara" else "Salió cruz"
+        }
+    }
     fun first() {
         // Todos tiran un D20; si empatan arriba, los empatados tiran otra vez
-        roll("d20", { "${Random.nextInt(1, 21)}" }) {
-            val rolls = players.indices.associateWith { Random.nextInt(1, 21) }
-            var top = rolls.filterValues { it == rolls.values.max() }.keys.toList(); val tie = top.size > 1
-            while (top.size > 1) { val again = top.associateWith { Random.nextInt(1, 21) }; top = again.filterValues { it == again.values.max() }.keys.toList() }
-            face = "${rolls[top[0]]}"; table = players.mapIndexed { i, p -> p to rolls[i]!! }.sortedByDescending { it.second }
+        val rolls = players.indices.associateWith { Random.nextInt(1, 21) }
+        var top = rolls.filterValues { it == rolls.values.max() }.keys.toList(); val tie = top.size > 1
+        while (top.size > 1) { val again = top.associateWith { Random.nextInt(1, 21) }; top = again.filterValues { it == again.values.max() }.keys.toList() }
+        roll("d20", 20, rolls[top[0]]!!) {
+            table = players.mapIndexed { i, p -> p to rolls[i]!! }.sortedByDescending { it.second }
             note = "Empieza ${players[top[0]]}" + if (tie) " (ganó el desempate)" else ""
         }
     }
@@ -82,17 +97,31 @@ fun DiceSheet(players: List<String>, rollNow: Boolean, onClose: () -> Unit) {
     ModalSheet(onClose) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ink.surface).padding(vertical = 18.dp, horizontal = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (kind == "d20") D20Shape(face, 190.dp, Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClickLabel = "Tirar D20") { d20() }, turn.value, zoom.value, when { job?.isActive == true -> Ink.acc; face == "20" && note != null -> Color(0xFFFFD166); face == "1" && note != null -> Ink.hot; else -> Ink.acc })
-            else Box(Modifier.size(190.dp).graphicsLayer { if (kind == "coin") rotationY = turn.value else rotationZ = turn.value; scaleX = zoom.value; scaleY = zoom.value }, contentAlignment = Alignment.Center) {
-                Box(Modifier.size(if (kind == "coin") 170.dp else 140.dp).clip(RoundedCornerShape(if (kind == "coin") 85.dp else 26.dp)).background(if (kind == "coin") Color(0xFFFFD166) else Ink.acc), contentAlignment = Alignment.Center) { Text(face, color = Ink.onAcc, fontWeight = FontWeight.Black, fontSize = if (kind == "coin") 34.sp else 72.sp) }
+            else if (kind == "coin") Coin(turn.value, zoom.value) { flip() }
+            else Box(Modifier.size(190.dp).graphicsLayer { rotationZ = turn.value; scaleX = zoom.value; scaleY = zoom.value }.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClickLabel = "Tirar D6") { roll("d6", 6) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(140.dp).clip(RoundedCornerShape(26.dp)).background(Ink.acc), contentAlignment = Alignment.Center) { Text(face, color = Ink.onAcc, fontWeight = FontWeight.Black, fontSize = 72.sp) }
             }
-            Text(note ?: "Toca el dado para tirar", color = if (note != null) Ink.ink else Ink.mut, fontWeight = if (note != null) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center)
+            Text(note ?: if (kind == "coin") "En el aire…" else "Toca el dado para tirar", color = if (note != null) Ink.ink else Ink.mut, fontWeight = if (note != null) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center)
+            if (kind == "coin" && heads0 + tails0 > 0) Status("Van $heads0 cara y $tails0 cruz")
             if (table.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) { table.forEach { (p, n) -> Status("$p: $n") } }
         }
         Primary("Tirar D20", Modifier.fillMaxWidth()) { d20() }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Secondary("D6", Modifier.weight(1f)) { roll("d6", { "${Random.nextInt(1, 7)}" }) }
-            Secondary("Moneda", Modifier.weight(1f)) { roll("coin", { if (Random.nextBoolean()) "Cara" else "Cruz" }) }
+            Secondary("D6", Modifier.weight(1f)) { roll("d6", 6) }
+            Secondary("Moneda", Modifier.weight(1f)) { flip() }
         }
         if (players.size > 1) Secondary("¿Quién empieza? Todos tiran D20", Modifier.fillMaxWidth()) { first() }
+    }
+}
+
+/** La cara que se ve depende del giro: cada media vuelta enseña el otro lado, así nunca cambia al final. */
+@Composable
+private fun Coin(turn: Float, zoom: Float, onFlip: () -> Unit) {
+    val heads = ((turn + 90f) / 180f).toInt() % 2 == 0
+    Box(Modifier.size(190.dp).graphicsLayer { rotationX = if (heads) turn else turn + 180f; scaleX = zoom; scaleY = zoom; cameraDistance = 14f * density }
+        .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClickLabel = "Lanzar moneda", onClick = onFlip), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(170.dp).clip(RoundedCornerShape(85.dp)).background(if (heads) Color(0xFFFFD166) else Color(0xFFC9D3D6)).border(6.dp, Color.Black.copy(.18f), RoundedCornerShape(85.dp)), contentAlignment = Alignment.Center) {
+            Text(if (heads) "Cara" else "Cruz", color = Ink.onAcc, fontWeight = FontWeight.Black, fontSize = 34.sp)
+        }
     }
 }

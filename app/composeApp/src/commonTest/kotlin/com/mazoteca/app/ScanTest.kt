@@ -36,10 +36,17 @@ class ScanTest {
         assertNull(v.add(a)); assertNull(v.add(a.copy(num = "26"))); assertEquals("C21/263", v.add(a)?.print)
         v.clear(); var got: Reading? = null; var n = 0
         while (got == null && n < 20) { got = v.add(Reading("Lightning Bolt")); n++ }
-        assertEquals(6, n)
+        assertEquals(4, n)
     }
     @Test fun similarity() { assertTrue(similar("Damning Verdlct", "Damning Verdict") > .9); assertTrue(similar("Sol Ring", "Counterspell") < .4) }
 
+    @Test fun commandersMoveWithoutDuplicates() {
+        var s = Store().putDeck(Deck("a", "A", cards = listOf(DeckCard("A1", 1, "C"), DeckCard("B1", 1, "C"), DeckCard("C1"), DeckCard("Forest", 9))))
+        fun l() = s.decks["a"]!!.cards.map { it.n + it.q + it.s }.sorted()
+        s = s.setCommander("a", "C1"); assertEquals(listOf("A11", "B11C", "C11C", "Forest9"), l())
+        s = s.setCommander("a", "C1"); assertEquals(listOf("A11", "B11C", "C11C", "Forest9"), l())
+        s = s.moveInDeck("a", "Forest", "", "S", 9).moveInDeck("a", "Forest", "S", "", 4); assertEquals(listOf("A11", "B11C", "C11C", "Forest4", "Forest5S"), l())
+    }
     @Test fun addToBuiltDeckAndMaybe() {
         var s = Store().addCard(Card("Sol Ring", q = 1)).putDeck(Deck("a", "A", cards = listOf(DeckCard("Krenko", 1, "C")))).build("a")
         s = s.addToDeck("a", "Sol Ring", 1); assertEquals(1, s.decks["a"]!!.alloc["sol ring"])

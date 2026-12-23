@@ -64,7 +64,7 @@ class Votes {
         last.filter { it.print != null }.groupBy { it.print }.values.maxByOrNull { it.size }?.takeIf { it.size >= 2 }?.let { g -> return g.last().copy(name = name) }
         val byName = last.filter { it.name != null }.groupBy { keyOf(it.name!!) }.values.maxByOrNull { it.size } ?: return null
         // sin edición legible se espera un poco más, por si aparece
-        return if (byName.size >= 6) byName.last().copy(set = last.firstNotNullOfOrNull { it.set }, lang = last.firstNotNullOfOrNull { it.lang }) else null
+        return if (byName.size >= 4) byName.last().copy(set = last.firstNotNullOfOrNull { it.set }, lang = last.firstNotNullOfOrNull { it.lang }) else null
     }
 }
 
