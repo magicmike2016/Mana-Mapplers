@@ -2,6 +2,8 @@ package com.mazoteca.app
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -41,6 +43,12 @@ class ScreensTest {
         shot("1-inicio")
         tab("Colección"); shot("2-coleccion")
         onAllNodesWithText("C21 #263", substring = true)[0].performClick(); shot("3-carta")
+        val pos = Regex("\\d+ de \\d+"); fun at() = onAllNodes(SemanticsMatcher("pos") { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { pos.matches(it.text) } == true })[0].fetchSemanticsNode().config[SemanticsProperties.Text][0].text
+        val p0 = at()
+        onRoot().performTouchInput { swipe(androidx.compose.ui.geometry.Offset(600f, 600f), androidx.compose.ui.geometry.Offset(150f, 600f), 200) }; waitForIdle()
+        val p1 = at(); kotlin.test.assertEquals(p0.substringBefore(" ").toInt() + 1, p1.substringBefore(" ").toInt()); shot("3b-carta-siguiente")
+        onRoot().performTouchInput { swipe(androidx.compose.ui.geometry.Offset(150f, 1300f), androidx.compose.ui.geometry.Offset(600f, 1300f), 200) }; waitForIdle()
+        kotlin.test.assertEquals(p0, at())
         onNodeWithContentDescription("Regresar").performClick()
         tab("Decks"); shot("4-decks")
         onNodeWithText("Krenko", useUnmergedTree = true).performClick(); shot("5-deck")

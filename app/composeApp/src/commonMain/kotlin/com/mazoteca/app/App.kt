@@ -25,11 +25,17 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Vidas("Vidas", Icons.Outlined.FavoriteBorder), Mas("Más", Icons.Outlined.MoreHoriz)
 }
 
+data class CardRef(val key: String, val group: String? = null)
+
 /** Pantallas que se abren encima de las pestañas. */
 sealed interface Route {
     data class DeckView(val id: String) : Route
     data class DeckEdit(val id: String?) : Route
-    data class CardView(val key: String, val group: String? = null, val fromDeck: String? = null) : Route
+    /** [list] son las cartas de la pantalla de donde vienes, para pasar a la siguiente deslizando. */
+    data class CardView(val key: String, val group: String? = null, val fromDeck: String? = null, val list: kotlin.collections.List<CardRef> = emptyList(), val start: Int = 0) : Route {
+        /** Dónde vas en la lista; se conserva al ir a otra pantalla y regresar. */
+        var at: Int = start
+    }
     data class AddCard(val name: String = "", val editId: String? = null) : Route
     data object Import : Route
     data class List(val kind: String) : Route

@@ -5,7 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,9 +88,13 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
                 }
             }
             val groups = listOf("Comandante" to d.cards.filter { it.s == "C" }, "Deck" to d.cards.filter { it.s == "" }, "Sideboard" to d.cards.filter { it.s == "S" })
-            groups.filter { it.second.isNotEmpty() }.forEach { (title, cs) ->
+            val shown = groups.map { (t, cs) -> t to cs.sortedBy { it.n } }.filter { it.second.isNotEmpty() }
+            val refs = shown.flatMap { it.second }.map { CardRef(keyOf(it.n)) }
+            var first = 0
+            shown.forEach { (title, cs) ->
+                val base = first; first += cs.size
                 item { SectionTitle("$title · ${cs.sumOf { it.q }}") }
-                items(cs.sortedBy { it.n }) { c ->
+                itemsIndexed(cs) { i, c ->
                     val k = keyOf(c.n); val h = if (d.built) d.alloc[k] ?: 0 else 0; val need = x.needs[id]?.get(k)?.q ?: c.q
                     val others = x.used[k].orEmpty().filter { it.deck.id != id }.joinToString { it.deck.name }
                     val fr = maxOf(0, x.free(k)); val left = need - h
@@ -103,7 +107,7 @@ fun DeckScreen(app: AppState, nav: Nav, id: String) {
                         (x.own[k] ?: 0) == 0 -> "No la tienes" to Ink.hot
                         else -> "Faltan $left" to Ink.hot
                     }
-                    Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(k, fromDeck = id)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(k, fromDeck = id, list = refs, start = base + i)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${c.q}", Modifier.width(30.dp), color = Ink.mut)
                         Column(Modifier.weight(1f)) { Text(c.n, fontWeight = FontWeight.SemiBold); Status(txt, col) }
                         app.mxn(app.oneUsd(k))?.let { Status(it) }

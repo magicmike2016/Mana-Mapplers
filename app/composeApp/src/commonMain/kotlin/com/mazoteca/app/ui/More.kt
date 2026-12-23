@@ -3,7 +3,7 @@ package com.mazoteca.app.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -52,7 +52,7 @@ fun ListScreen(app: AppState, nav: Nav, kind: String) {
                         Status(if (cl.isEmpty()) "Ningún choque: todos tus decks pueden estar armados al mismo tiempo." else "Estas cartas las piden varios decks y no te alcanzan.")
                         if (cl.isNotEmpty() && best.isNotEmpty()) Text("Puedes tener armados a la vez: " + best.mapNotNull { app.store.decks[it]?.name }.joinToString(), Modifier.padding(vertical = 10.dp), fontWeight = FontWeight.SemiBold)
                     }
-                    items(cl) { c -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(c.k)) }.padding(vertical = 10.dp)) {
+                    itemsIndexed(cl) { i, c -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(c.k, list = cl.map { CardRef(it.k) }, start = i)) }.padding(vertical = 10.dp)) {
                         Column(Modifier.weight(1f)) { Text(x.nameOf(c.k), fontWeight = FontWeight.SemiBold); Status(c.by.joinToString { "${it.first.name} (${it.second})" }) }
                         Text("Tienes ${x.own[c.k] ?: 0}, piden ${c.sum}", color = Ink.hot, fontSize = 13.sp)
                     }; HorizontalDivider(color = Ink.line) }
@@ -64,7 +64,7 @@ fun ListScreen(app: AppState, nav: Nav, kind: String) {
                         Status("Para tener todos tus decks, si los armas uno a la vez.")
                         if (m.isNotEmpty()) Secondary("Copiar lista de compra", Modifier.padding(vertical = 10.dp)) { clip.setText(AnnotatedString(m.joinToString("\n") { "${it.lack} ${x.nameOf(it.k)}" })); app.toast = AppState.Toast("Lista copiada.", false) }
                     }
-                    items(m) { l -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(l.k)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    itemsIndexed(m) { i, l -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(l.k, list = m.map { CardRef(it.k) }, start = i)) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${l.lack}", Modifier.width(30.dp), color = Ink.hot, fontWeight = FontWeight.Bold)
                         Column(Modifier.weight(1f)) { Text(x.nameOf(l.k), fontWeight = FontWeight.SemiBold); Status(l.by.joinToString { it.first.name }) }
                         app.mxn(app.oneUsd(l.k)?.times(l.lack))?.let { Status(it) }
@@ -73,7 +73,7 @@ fun ListScreen(app: AppState, nav: Nav, kind: String) {
                 else -> {
                     val ds = x.doubles()
                     item { Status("Cartas de las que tienes más copias de las que piden tus decks.") }
-                    items(ds) { s -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(s.k)) }.padding(vertical = 10.dp)) {
+                    itemsIndexed(ds) { i, s -> Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(s.k, list = ds.map { CardRef(it.k) }, start = i)) }.padding(vertical = 10.dp)) {
                         Column(Modifier.weight(1f)) { Text(x.nameOf(s.k), fontWeight = FontWeight.SemiBold); Status("Tienes ${s.own}, tus decks piden ${s.ask}") }
                         if (s.spare > 0) Text("Sobran ${s.spare}", color = Ink.ok, fontSize = 13.sp)
                     }; HorizontalDivider(color = Ink.line) }

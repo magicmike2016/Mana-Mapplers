@@ -73,8 +73,8 @@ android {
         applicationId = "com.mazoteca.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
     // La llave de firma NO va en el repositorio. Gradle la busca en keystore.properties
     // (junto a este proyecto) o en la ruta que diga la variable MAZOTECA_KEYSTORE_PROPS.

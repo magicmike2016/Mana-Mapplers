@@ -2,7 +2,10 @@ package com.mazoteca.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -14,6 +17,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -21,13 +26,50 @@ import androidx.compose.ui.unit.sp
 import com.mazoteca.app.*
 import com.mazoteca.app.data.*
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.launch
 
 val LANGS = listOf("en" to "Inglés", "es" to "Español", "ja" to "Japonés", "fr" to "Francés", "de" to "Alemán", "it" to "Italiano", "pt" to "Portugués", "ko" to "Coreano", "ru" to "Ruso", "zhs" to "Chino simpl.", "zht" to "Chino trad.")
 val CONDS = listOf("NM" to "Casi nueva", "LP" to "Poco jugada", "MP" to "Jugada", "HP" to "Muy jugada", "DMG" to "Dañada")
 val FINISH = mapOf("nonfoil" to "Normal", "foil" to "Foil", "etched" to "Etched", "" to "Normal")
 
+/** La ficha: la carta al centro, sus vecinas a los lados, y abajo precio y texto. Se pasa de carta deslizando el dedo. */
 @Composable
 fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
+    val refs = remember(r) { r.list.ifEmpty { listOf(CardRef(r.key, r.group)) } }
+    val pager = rememberPagerState(r.at.coerceIn(0, refs.lastIndex)) { refs.size }
+    val scope = rememberCoroutineScope()
+    val big = remember(r) { mutableStateMapOf<Int, String>() }
+    val scroll = rememberScrollState()
+    var tr by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.settledPage) { r.at = pager.settledPage }
+    val at = pager.settledPage
+    fun go(d: Int) { val t = at + d; if (t in refs.indices) scope.launch { pager.animateScrollToPage(t) } }
+
+    Column(Modifier.fillMaxSize()) {
+        Bar(app.x.nameOf(refs[at].key), nav.back) { if (refs.size > 1) Text("${at + 1} de ${refs.size}", color = Ink.mut, fontSize = 14.sp, modifier = Modifier.padding(end = 16.dp)) }
+        Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val w = minOf(300.dp, maxWidth * .7f)
+                HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = (maxWidth - w) / 2), beyondViewportPageCount = 1, pageSpacing = 2.dp) { p ->
+                    val ref = refs[p]; val name = app.x.nameOf(ref.key)
+                    val c = app.x.prints[ref.key].orEmpty().let { ps -> ps.firstOrNull { groupKey(it.second) == ref.group } ?: ps.firstOrNull() }?.second
+                    CardPic(big[p] ?: ((c?.let { app.image(it) } ?: app.imageFor(name))?.replace("/small/", "/normal/")), name, Modifier.fillMaxWidth().padding(vertical = 6.dp).graphicsLayer {
+                        val off = kotlin.math.abs((pager.currentPage - p) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        val z = 1f - .12f * off; scaleX = z; scaleY = z; alpha = 1f - .5f * off
+                    })
+                }
+            }
+            // También se puede deslizar sobre el precio y el texto
+            Box(Modifier.pointerInput(refs, at) {
+                var sum = 0f
+                detectHorizontalDragGestures(onDragStart = { sum = 0f }, onDragEnd = { if (sum < -60.dp.toPx()) go(1) else if (sum > 60.dp.toPx()) go(-1) }) { ch, d -> ch.consume(); sum += d }
+            }) { key(refs[at], at) { CardBody(app, nav, refs[at], tr, { tr = it }) { big[at] = it } } }
+        }
+    }
+}
+
+@Composable
+private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Boolean) -> Unit, onImage: (String) -> Unit) {
     val x = app.x; val k = r.key; val name = x.nameOf(k)
     val all = x.prints[k].orEmpty()
     val sel = r.group?.takeIf { g -> all.any { groupKey(it.second) == g } }
@@ -35,13 +77,14 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
     val first = ps.firstOrNull()?.second
     var info by remember(k, sel) { mutableStateOf<SfCard?>(null) }
     var err by remember(k, sel) { mutableStateOf<String?>(null) }
-    var tr by remember { mutableStateOf(false) }
     var trText by remember(k) { mutableStateOf<String?>(null) }
     var trErr by remember(k) { mutableStateOf<String?>(null) }
     val lang = deviceLang()
     LaunchedEffect(k, sel) {
+        kotlinx.coroutines.delay(200) // si pasas rápido, no consulta cada carta
         try {
             info = (if (first != null && first.s.isNotEmpty() && first.c.isNotEmpty() && sel != null) runCatching { app.sf.print(first.s, first.c) }.getOrNull() else null) ?: app.sf.named(name)
+            info?.img()?.let(onImage)
             if (info == null) err = "No encontré esta carta en Scryfall."
         } catch (e: Exception) { err = e.message }
     }
@@ -53,21 +96,23 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
     }
     val own = x.own[k] ?: 0; val free = x.free(k); val eds = all.map { groupKey(it.second) }.toSet().size
     val uri = LocalUriHandler.current
-    Column(Modifier.fillMaxSize()) {
-        Bar(name, nav.back)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CardPic(info?.img() ?: first?.let { app.image(it) } ?: app.imageFor(name), name, Modifier.width(260.dp))
-            }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(when {
                 sel != null && first != null -> "${first.sn.ifEmpty { first.s.ifEmpty { "Edición sin registrar" } }}${if (first.c.isNotEmpty()) " #" + first.c else ""}${if (first.f.isNotEmpty()) " · " + FINISH[first.f] else ""}"
                 first != null -> first.sn.ifEmpty { first.s.ifEmpty { "Edición sin registrar" } } + if (eds > 1) " y ${eds - 1} más" else ""
                 else -> "No la tienes"
             }, color = Ink.mut)
+            val pu = info?.prices?.usd?.toDoubleOrNull() ?: first?.let { app.usd(it.copy(f = "")) }
+            val pf = info?.prices?.usd_foil?.toDoubleOrNull()
+            if (app.fx != null && (pu != null || pf != null)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Normal" to pu, "Foil" to pf).forEach { (l, v) ->
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(12.dp)) { Status(l); Text(app.mxn(v) ?: "—", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
             if (lang != "en" && info != null) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ink.surface).padding(4.dp)) {
                     listOf(false to "Original", true to "Traducir al ${langName(lang).lowercase()}").forEach { (v, l) ->
-                        Box(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if (tr == v) Ink.ink else Ink.surface).clickable { tr = v }.padding(10.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(if (tr == v) Ink.ink else Ink.surface).clickable { onTr(v) }.padding(10.dp), contentAlignment = Alignment.Center) {
                             Text(l, color = if (tr == v) Ink.bg else Ink.ink, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -84,13 +129,6 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
                         tr -> Status("Buscando la traducción…")
                         else -> { Status("Texto original en inglés"); Text(info!!.text(), fontSize = 16.sp) }
                     }
-                }
-            }
-            val pu = info?.prices?.usd?.toDoubleOrNull() ?: first?.let { app.usd(it.copy(f = "")) }
-            val pf = info?.prices?.usd_foil?.toDoubleOrNull()
-            if (app.fx != null && (pu != null || pf != null)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Normal" to pu, "Foil" to pf).forEach { (l, v) ->
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(12.dp)) { Status(l); Text(app.mxn(v) ?: "—", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                 }
             }
             if (own > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(14.dp)) {
@@ -123,7 +161,6 @@ fun CardScreen(app: AppState, nav: Nav, r: Route.CardView) {
             Secondary("Buscar en tiendas de México", Modifier.fillMaxWidth()) { uri.openUri("https://www.google.com/search?q=" + "comprar $name magic the gathering México".encodeURLParameter()) }
             Status("Imagen y texto: Scryfall. Precios de TCGplayer vía Scryfall, convertidos a pesos.")
             Spacer(Modifier.height(24.dp))
-        }
     }
 }
 

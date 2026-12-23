@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -77,8 +78,8 @@ fun HomeScreen(app: AppState, nav: Nav) {
         if (recent.isNotEmpty()) {
             SectionTitle("Agregadas hace poco") { TextButton(onClick = { nav.tab(Tab.Coleccion) }) { Text("Colección") } }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(recent) { c ->
-                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(keyOf(c.n))) }) {
+                itemsIndexed(recent) { i, c ->
+                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(keyOf(c.n), list = recent.map { CardRef(keyOf(it.n)) }, start = i)) }) {
                         CardPic(app.image(c), c.n, Modifier.fillMaxWidth())
                         Status(listOf(c.s, c.c).filter { it.isNotEmpty() }.joinToString(" #"))
                     }
@@ -90,8 +91,8 @@ fun HomeScreen(app: AppState, nav: Nav) {
             val cost = miss.sumOf { (app.oneUsd(it.k) ?: 0.0) * it.lack }
             SectionTitle("Te faltan" + (app.mxn(cost)?.let { " ≈ $it" } ?: "")) { TextButton(onClick = { nav.go(Route.List("faltantes")) }) { Text("Lista") } }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(miss.take(20)) { l ->
-                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(l.k)) }) {
+                itemsIndexed(miss.take(20)) { i, l ->
+                    Column(Modifier.width(98.dp).clickable { nav.go(Route.CardView(l.k, list = miss.take(20).map { CardRef(it.k) }, start = i)) }) {
                         CardPic(app.imageFor(x.nameOf(l.k)), x.nameOf(l.k), Modifier.fillMaxWidth())
                         Status(if (l.lack > 1) "Faltan ${l.lack}" else "Falta 1", Ink.hot)
                         app.mxn(app.oneUsd(l.k))?.let { Status(it) }

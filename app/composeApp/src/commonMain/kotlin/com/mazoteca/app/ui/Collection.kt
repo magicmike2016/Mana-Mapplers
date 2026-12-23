@@ -60,9 +60,9 @@ fun CollectionScreen(app: AppState, nav: Nav) {
                 if (groups.isEmpty()) Text(if (x.own.isEmpty()) "Todavía no hay cartas." else "Ninguna carta coincide.", color = Ink.mut, modifier = Modifier.padding(top = 16.dp))
             }
         }
-        items(groups, key = { it.k + "§" + it.gk }) { g ->
+        itemsIndexed(groups, key = { _, g -> g.k + "§" + g.gk }) { i, g ->
             val f = x.free(g.k); val own = x.own[g.k] ?: 0
-            Column(Modifier.clickable { nav.go(Route.CardView(g.k, g.gk)) }) {
+            Column(Modifier.clickable { nav.go(Route.CardView(g.k, g.gk, list = groups.map { CardRef(it.k, it.gk) }, start = i)) }) {
                 CardPic(app.image(g.card), g.card.n, Modifier.fillMaxWidth(), dim = f <= 0)
                 Text(buildString { if (g.q > 1) append("×${g.q} · "); append(if (g.card.s.isNotEmpty()) g.card.s + (if (g.card.c.isNotEmpty()) " #" + g.card.c else "") else "Sin edición"); if (g.card.f.isNotEmpty()) append(" · Foil") },
                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
