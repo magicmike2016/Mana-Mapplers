@@ -38,7 +38,7 @@ Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si c
 
 ## iPhone (necesita una Mac)
 
-1. Instala Xcode.
+1. Instala Xcode y Java 17 (Temurin 17 en .pkg, desde adoptium.net). Con Java 25 no compila.
 2. Abre `app/iosApp/iosApp.xcodeproj`.
 3. En `iosApp/Configuration/Config.xcconfig` pon tu `TEAM_ID` (Xcode → Settings → Accounts). Con una cuenta de Apple gratuita puedes instalarla en tu propio iPhone por 7 días; para TestFlight o App Store necesitas Apple Developer.
 4. Elige tu iPhone o un simulador y presiona Run. La primera vez tarda porque compila la parte de Kotlin.

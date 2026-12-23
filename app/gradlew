@@ -64,6 +64,23 @@
 #
 ##############################################################################
 
+# --- Mazoteca: en Mac se usa Java 17 (o 21) aunque haya una version mas nueva instalada,
+# porque esta version de Gradle no funciona con Java 25.
+if [ "$( uname )" = Darwin ] ; then
+    MZ_OK=
+    for MZ_V in 17 21 ; do
+        MZ_J=$( /usr/libexec/java_home -v $MZ_V 2>/dev/null ) || continue
+        if grep -q "^JAVA_VERSION=\"$MZ_V" "$MZ_J/release" 2>/dev/null ; then
+            JAVA_HOME=$MZ_J ; export JAVA_HOME ; MZ_OK=1 ; break
+        fi
+    done
+    if [ -z "$MZ_OK" ] ; then
+        echo "error: Falta Java 17. Instala Temurin 17 (.pkg) desde https://adoptium.net y vuelve a intentar." >&2
+        exit 1
+    fi
+fi
+# --- fin Mazoteca
+
 # Attempt to set APP_HOME
 
 # Resolve links: $0 may be a link
