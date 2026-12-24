@@ -13,6 +13,7 @@ Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en 
 - **Commander**: aviso de reglas, elegir comandante, análisis (bracket, combos, curva, cambios sugeridos), ideas para completar, arma tu mazo por bracket, top de torneos y decks oficiales.
 - **Colección**: vista por colección, álbum de cada set, selección múltiple, corregir nombres e importar CSV de ManaBox, Moxfield o Archidekt.
 - **Compartir decks por enlace**, compatible con la web.
+- **Ya las tengo**: agrega a tu colección las cartas de un deck que no estaban registradas, de una en una o juntas.
 - **Vista del deck** con tres pestañas (Cartas, Análisis, Información), arte, costo, precio, − y + en cada carta, y orden por tipo, nombre, costo o precio.
 - **Arma tu mazo con una sola colección**, para Universes Beyond.
 - **Simulador de partida**: mano inicial con mulligan de Londres (hasta 3), 8 turnos, maná por colores, zona de mando con impuesto, deshacer y resumen.

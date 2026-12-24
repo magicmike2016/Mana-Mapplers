@@ -47,6 +47,13 @@ fun Store.release(take: List<Take>): Store {
     for (t in take) { val d = ds[t.from.id] ?: continue; val left = (d.alloc[t.k] ?: 0) - t.q; ds[t.from.id] = d.copy(alloc = if (left > 0) d.alloc + (t.k to left) else d.alloc - t.k) }
     return copy(decks = ds)
 }
+/** Ya tengo estas cartas: las suma a la colección y, si el deck está armado, las mete. [l] es nombre y copias. */
+fun Store.haveCards(id: String, l: List<Pair<String, Int>>): Store {
+    val s = l.fold(this) { a, (n, q) -> a.addCard(Card(n, q = q)) }; val d = s.decks[id] ?: return s; if (!d.built) return s
+    val x = Index(s); val al = d.alloc.toMutableMap()
+    for ((n, q) in l) { val k = keyOf(n); val t = minOf(q, x.free(k), (x.needs[id]?.get(k)?.q ?: 0) - (al[k] ?: 0)); if (t > 0) al[k] = (al[k] ?: 0) + t }
+    return s.copy(decks = s.decks + (id to d.copy(alloc = al)))
+}
 /** Mete una copia al deck: libre, o la trae de otro deck. */
 fun Store.putCard(id: String, k: String): Store {
     val x = Index(this); val from = if (x.free(k) > 0) null else x.used[k].orEmpty().firstOrNull { it.deck.id != id }?.deck ?: return this

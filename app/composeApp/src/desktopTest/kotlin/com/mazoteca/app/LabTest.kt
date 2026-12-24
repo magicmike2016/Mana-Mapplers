@@ -112,6 +112,19 @@ class LabTest {
         val d = saved().decks.values.first { it.name == "Krenko B2" }; assertEquals(100, d.cards.sumOf { it.q }); assertEquals(setOf("Krenko, Mob Boss", "Goblin Chieftain", "Skirk Prospector", "Mountain"), d.cards.map { it.n }.toSet())
     }
 
+    @Test fun alreadyHave() = runDesktopComposeUiTest(780, 1688) {
+        val junk = "Este texto no es una carta"
+        mock(seed().let { s -> s.copy(decks = s.decks + ("k" to s.decks["k"]!!.let { it.copy(cards = it.cards + listOf(DeckCard("Opt", 3), DeckCard("Arcane Signet"), DeckCard("Impact Tremors"), DeckCard("Goblin Bombardment", 1, "S"), DeckCard(junk))) })) }); start(); tab("Decks"); tap("Goblins"); wait("de reglas · Ver"); wait("5 cartas no están en tu colección · Ya las tengo"); shot("n1-faltan")
+        val list = onNode(hasScrollToNodeAction())
+        fun chip(n: String) { val m = hasContentDescription("Ya tengo $n, agregar a mi colección"); list.performScrollToNode(m); onNode(m).performClick(); waitForIdle(); mainClock.advanceTimeBy(9000); waitForIdle() }
+        chip("Opt"); saved().let { assertEquals(3, it.cards.values.first { c -> c.n == "Opt" }.q); assertEquals(3, it.decks["k"]!!.alloc["opt"]) }
+        chip("Goblin Bombardment"); saved().let { assertEquals(1, it.cards.values.first { c -> c.n == "Goblin Bombardment" }.q); assertNull(it.decks["k"]!!.alloc["goblin bombardment"]) }
+        list.performScrollToNode(hasText("Ya las tengo", substring = true)); onNodeWithText("2 cartas no están", substring = true).performClick(); wait("¿Cuáles ya tienes?"); shot("n2-cuales"); onNodeWithText("1 Impact Tremors").performClick(); tap("Agregar a mi colección")
+        saved().let { assertEquals(1, it.decks["k"]!!.alloc["arcane signet"]); assertTrue(it.cards.values.none { c -> c.n == "Impact Tremors" || c.n == junk }) }; wait("1 carta no está")
+        tap("Información"); tap("Desarmar"); mainClock.advanceTimeBy(9000); onAllNodes(hasText("Armar con", substring = true)).onFirst().performClick(); wait("Ya las tengo"); tap("Ya las tengo"); tap("Armar con lo que hay")
+        saved().let { assertEquals(1, it.decks["k"]!!.alloc["impact tremors"]); assertTrue(it.cards.values.none { c -> c.n == junk }) }
+    }
+
     @Test fun buildAndTake() = runDesktopComposeUiTest(780, 1688) {
         mock(seed()); start(); tap("Arma tu mazo"); wait("Bracket"); shot("f1-armar")
         onNode(hasSetTextAction()).performTextInput("Krenko, Mob Boss"); tap("3. Clash"); onAllNodesWithText("Armar deck").onFirst().let { it.performScrollTo(); it.performClick() }
