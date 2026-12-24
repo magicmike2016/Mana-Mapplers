@@ -49,6 +49,8 @@ sealed interface Route {
     data class Analysis(val id: String?, val p: Proposal? = null) : Route { var model: AnalysisModel? = null }
     data class View(val p: Proposal) : Route
     data object Ideas : Route
+    data object SimPick : Route
+    data class Simulate(val id: String) : Route { var model: SimModel? = null }
     data object Build : Route
     data class TopFor(val card: String) : Route { var rows: kotlin.collections.List<TopRow>? = null }
     data class Album(val code: String) : Route { var model: AlbumModel? = null }
@@ -75,7 +77,8 @@ fun App() {
     LaunchedEffect(app.account?.id, app.account?.kind) { clear(); if (app.account == null) tab = Tab.Inicio }
     val nav = Nav(::go, ::back) { clear(); tab = it }
 
-    PlatformBack(enabled = stack.isNotEmpty()) { back() }
+    // en Android, atrás cierra la pantalla de encima; en una pestaña regresa a Inicio, y solo en Inicio sale de la app
+    PlatformBack(enabled = stack.isNotEmpty() || (tab != Tab.Inicio && app.account != null)) { if (stack.isNotEmpty()) back() else { app.selecting = false; tab = Tab.Inicio } }
 
     MazoTheme {
         if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { WelcomeScreen(app) } }; return@MazoTheme }
@@ -110,6 +113,8 @@ fun App() {
                     is Route.DeckIdeas -> DeckIdeasScreen(app, nav, top)
                     is Route.Analysis -> AnalysisScreen(app, nav, top)
                     is Route.View -> ProposalScreen(app, nav, top.p)
+                    Route.SimPick -> SimPickScreen(app, nav)
+                    is Route.Simulate -> SimScreen(app, nav, top)
                     Route.Ideas -> IdeasScreen(app, nav)
                     Route.Build -> BuildScreen(app, nav)
                     is Route.TopFor -> TopForScreen(app, nav, top)

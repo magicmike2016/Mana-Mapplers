@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.mazoteca.app.PlatformBack
 import com.mazoteca.app.data.*
 import com.mazoteca.app.ui.*
 import kotlinx.coroutines.delay
@@ -89,6 +90,8 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
         game = g.copy(deaths = deaths); saveGame(game!!)
     }
     val g = game
+    // atrás no saca de la partida: abre el menú para reiniciar, regresar o salir
+    PlatformBack(enabled = true) { if (game == null) { if (last != null) { game = last; last = null } else onExit() } else menu = !menu }
     if (g == null) { Setup(app, last, onExit) { set(it) }; return }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Table(g.players.size) { i, rot ->
@@ -110,11 +113,12 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     if (menu) ModalSheet({ menu = false }) {
         Text("Partida", fontSize = 22.sp, fontWeight = FontWeight.Black)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Primary("Dado y moneda", Modifier.weight(1f)) { menu = false; rollNow = false; dice = true }
+            Secondary("Dado y moneda", Modifier.weight(1f)) { menu = false; rollNow = false; dice = true }
             Secondary("Reiniciar vidas", Modifier.weight(1f)) { menu = false; set(newGame(g.players.size, g.start, g.players)) }
         }
         Secondary("Nueva partida (jugadores y comandantes)", Modifier.fillMaxWidth()) { menu = false; last = g; game = null }
-        Secondary("Salir del contador", Modifier.fillMaxWidth()) { menu = false; onExit() }
+        Secondary("Salir al menú principal", Modifier.fillMaxWidth()) { menu = false; onExit() }
+        Primary("Seguir jugando", Modifier.fillMaxWidth()) { menu = false }
         Status("La partida se guarda sola; si sales, sigue aquí cuando regreses.")
     }
     editing?.let { i -> PlayerEditor(app, g.players[i], { editing = null }) { p -> set(g.copy(players = g.players.toMutableList().also { it[i] = p })); editing = null } }

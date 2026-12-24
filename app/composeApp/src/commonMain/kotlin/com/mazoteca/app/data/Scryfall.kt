@@ -15,7 +15,7 @@ import kotlinx.serialization.json.*
 @Serializable data class SfPrices(val usd: String? = null, val usd_foil: String? = null, val usd_etched: String? = null)
 @Serializable data class SfImages(val small: String? = null, val normal: String? = null, val art_crop: String? = null)
 @Serializable data class SfFace(
-    val name: String = "", val type_line: String? = null, val oracle_text: String? = null, val image_uris: SfImages? = null,
+    val name: String = "", val mana_cost: String? = null, val type_line: String? = null, val oracle_text: String? = null, val image_uris: SfImages? = null,
     val printed_name: String? = null, val printed_type_line: String? = null, val printed_text: String? = null,
 )
 @Serializable data class SfCard(
@@ -25,7 +25,7 @@ import kotlinx.serialization.json.*
     val oracle_text: String? = null, val color_identity: List<String> = emptyList(), val cmc: Double = 0.0,
     val legalities: Map<String, String> = emptyMap(), val lang: String = "en",
     val printed_name: String? = null, val printed_type_line: String? = null, val printed_text: String? = null,
-    val artist: String? = null,
+    val artist: String? = null, val mana_cost: String? = null,
 ) {
     fun img(size: String = "normal"): String? {
         val i = image_uris ?: card_faces?.firstOrNull()?.image_uris

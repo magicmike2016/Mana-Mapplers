@@ -2,7 +2,7 @@
 
 Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
 
-## Qué trae esta versión (0.5)
+## Qué trae esta versión (0.6)
 
 - **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
 - **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
@@ -13,6 +13,7 @@ Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en 
 - **Commander**: aviso de reglas, elegir comandante, análisis (bracket, combos, curva, cambios sugeridos), ideas para completar, arma tu mazo por bracket, top de torneos y decks oficiales.
 - **Colección**: vista por colección, álbum de cada set, selección múltiple, corregir nombres e importar CSV de ManaBox, Moxfield o Archidekt.
 - **Compartir decks por enlace**, compatible con la web.
+- **Simulador de partida**: mano inicial con mulligan de Londres (hasta 3), 8 turnos, maná por colores, zona de mando con impuesto, deshacer y resumen.
 - **Cuentas**: entrar con Google (guarda en el Drive de cada persona, el mismo archivo que la web) o usar sin cuenta (solo en el teléfono).
 - **Choques, Faltantes y Dobles**, con la misma lógica que la web.
 - **Importar**: pegar listas de ManaBox, Moxfield o Archidekt, o pegar el respaldo de la web para pasar tus datos.

@@ -114,6 +114,7 @@ fun DeckScreen(app: AppState, nav: Nav, route: Route.DeckView) {
                     Secondary("Análisis", Modifier.weight(1f)) { nav.go(Route.Analysis(id)) }
                     if (d.fmt == "Commander") Secondary("Ideas", Modifier.weight(1f)) { nav.go(Route.DeckIdeas(id)) }
                 }
+                if (d.cards.isNotEmpty()) Secondary("Simular partida", Modifier.fillMaxWidth().padding(top = 8.dp)) { nav.go(Route.Simulate(id)) }
                 if (d.fmt == "Commander") RulesPanel(app, nav, d)
                 if (d.cards.isEmpty()) Text("Este deck todavía no tiene cartas. Búscalas, escanéalas, o pega una lista en ⋮ → Editar.", Modifier.padding(top = 16.dp), color = Ink.mut)
             }

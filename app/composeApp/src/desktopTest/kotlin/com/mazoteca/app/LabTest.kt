@@ -21,7 +21,7 @@ class LabTest {
     private val out = File("build/shots").apply { mkdirs() }
     private fun ComposeUiTest.shot(n: String) { waitForIdle(); File(out, "$n.png").writeBytes(Image.makeFromBitmap(onAllNodes(isRoot()).onLast().captureToImage().asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes) }
     private val types = mapOf("Krenko, Mob Boss" to "Legendary Creature — Goblin", "Goblin Chieftain" to "Creature — Goblin", "Lightning Bolt" to "Instant", "Mountain" to "Basic Land — Mountain", "Counterspell" to "Instant", "Skirk Prospector" to "Creature — Goblin", "Impact Tremors" to "Enchantment")
-    private fun card(n: String, i: Int = 1) = buildJsonObject { put("name", n); put("set", "tst"); put("set_name", "Colección de prueba"); put("collector_number", "$i"); put("cmc", 2); put("type_line", types[n] ?: "Artifact"); put("oracle_text", if (n == "Lightning Bolt") "Deals 3 damage to any target." else "Add {R}."); putJsonArray("color_identity") { if (n == "Counterspell") add("U") else if (n !in listOf("Sol Ring", "Skullclamp")) add("R") }; putJsonObject("prices") { put("usd", "1.50") }; putJsonObject("legalities") { put("commander", "legal") } }
+    private fun card(n: String, i: Int = 1) = buildJsonObject { put("name", n); put("set", "tst"); put("set_name", "Colección de prueba"); put("collector_number", "$i"); put("cmc", 2); put("type_line", types[n] ?: "Artifact"); put("mana_cost", if (n == "Mountain") "" else "{1}{R}"); put("oracle_text", if (n == "Mountain") "({T}: Add {R}.)" else if (n == "Lightning Bolt") "Deals 3 damage to any target." else "Add {R}."); putJsonArray("color_identity") { if (n == "Counterspell") add("U") else if (n !in listOf("Sol Ring", "Skullclamp")) add("R") }; putJsonObject("prices") { put("usd", "1.50") }; putJsonObject("legalities") { put("commander", "legal") } }
     private var offline = false; private var combos = 0
     private fun mock(s: Store) {
         DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazo-lab-" + System.nanoTime()).apply { mkdirs() }; Files.write("cuenta.json", "{\"kind\":\"local\"}"); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), s))
@@ -111,5 +111,26 @@ class LabTest {
 
     @Test fun wrongName() = runDesktopComposeUiTest(780, 1688) {
         mock(seed()); start(); tab("Colección"); onNode(hasSetTextAction()).performTextInput("cartainv"); waitForIdle(); onNodeWithText("Libre").performClick(); wait("No encontré esta carta"); tap("Corregir nombre"); onNode(hasSetTextAction()).performTextReplacement("lightn"); wait("Lightning Bolt"); waitUntil(timeoutMillis = 9000) { onAllNodesWithText("Lightning Bolt").fetchSemanticsNodes().isNotEmpty() }; tap("Lightning Bolt"); waitUntil(timeoutMillis = 9000) { !has("Corregir nombre") }; val s = saved(); assertTrue(s.cards.values.none { it.n == "Cartainventada" }); assertEquals(2, s.cards.values.filter { it.n == "Lightning Bolt" }.sumOf { it.q })
+    }
+
+    @Test fun simulator() = runDesktopComposeUiTest(780, 1688) {
+        val d = Deck("m", "Goblins", cards = listOf(DeckCard("Krenko, Mob Boss", 1, "C"), DeckCard("Mountain", 60), DeckCard("Goblin Chieftain", 39))); mock(Store().putDeck(d)); start()
+        tab("Más"); tap("Simulador de partida"); tap("Goblins"); wait("Tu mano inicial"); shot("j1-mano"); repeat(3) { tap("Mulligan") }; wait("Mulligan 3 de 3"); onNodeWithText("Mulligan").assertDoesNotExist(); shot("j2-mulligan")
+        tap("Quedarme"); wait("Elige 2 cartas para el fondo"); val h = onAllNodes(hasClickAction() and (hasContentDescription("Mountain") or hasContentDescription("Goblin Chieftain") or hasText("Mountain") or hasText("Goblin Chieftain"))); h[0].performClick(); h[1].performClick(); tap("Mandar al fondo (2 de 2)"); wait("Turno 1 de 8"); assertTrue(has("Mano · 6"))
+        // atrás pregunta antes de perder la partida
+        DesktopBack.press(); waitForIdle(); wait("Simulación en curso"); tap("Seguir jugando")
+        for (t in 1..8) { wait("Turno $t de 8")
+            if (has("Puedes jugar una tierra")) { onAllNodes(hasClickAction() and hasAnyAncestor(hasScrollAction()) and (hasContentDescription("Mountain") or hasText("Mountain"))).onLast().let { it.performScrollTo(); it.performClick() }; waitForIdle(); if (has("Jugar tierra")) tap("Jugar tierra") }
+            if (t == 3) { onAllNodes(hasClickAction() and (hasContentDescription("Krenko, Mob Boss") or hasText("Krenko, Mob Boss"))).onFirst().let { it.performScrollTo(); it.performClick() }; waitForIdle(); shot("j3-carta"); if (has("Lanzar por 2")) tap("Lanzar por 2") else tap("Lanzar sin pagar"); shot("j4-mesa") }
+            tap(if (t == 8) "Terminar y ver resumen" else "Siguiente turno")
+            if (has("al final del turno te quedas") || has("Al final del turno te quedas")) { tap("No tengo límite") } }
+        wait("Así te fue en 8 turnos"); assertTrue(has("Tu comandante salió en el turno 3")); shot("j6-resumen"); tap("Otra partida"); wait("Tu mano inicial")
+    }
+
+    @Test fun backButton() = runDesktopComposeUiTest(780, 1688) {
+        mock(seed()); start(); waitForIdle(); assertTrue(DesktopBack.all.isEmpty(), "en Inicio, atrás sí sale")
+        tab("Vidas"); waitForIdle(); tap("Empezar"); DesktopBack.press(); wait("Salir al menú principal"); shot("k1-menu"); tap("Seguir jugando"); assertFalse(has("Salir al menú principal"))
+        DesktopBack.press(); wait("Reiniciar vidas"); tap("Nueva partida (jugadores y comandantes)"); wait("Vidas iniciales"); DesktopBack.press(); waitForIdle(); assertFalse(has("Vidas iniciales")); DesktopBack.press(); wait("Salir al menú principal"); tap("Salir al menú principal"); wait("Mis decks")
+        tab("Más"); waitForIdle(); DesktopBack.press(); wait("Mis decks")
     }
 }

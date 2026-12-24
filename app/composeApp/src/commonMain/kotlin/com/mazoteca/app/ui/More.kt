@@ -26,7 +26,7 @@ fun MoreScreen(app: AppState, nav: Nav) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Más", fontSize = 28.sp, fontWeight = FontWeight.Black)
         AccountCard(app)
-        listOf(Triple(Route.Build, "Arma tu mazo", "Elige comandante y bracket, y arma 100 cartas con lo que tienes"), Triple(Route.Ideas, "Ideas de Commander", "Top de torneos y decks oficiales con tus cartas libres")).forEach { (k, t, s) ->
+        listOf(Triple(Route.Build, "Arma tu mazo", "Elige comandante y bracket, y arma 100 cartas con lo que tienes"), Triple(Route.Ideas, "Ideas de Commander", "Top de torneos y decks oficiales con tus cartas libres"), Triple(Route.SimPick, "Simulador de partida", "Prueba la mano inicial y los primeros 8 turnos de un deck")).forEach { (k, t, s) ->
             Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
         }
         listOf(Triple("choques", "Choques", "Cartas que piden dos o más decks y no te alcanzan · ${x.clashes().size}"),

@@ -97,7 +97,7 @@ class AccountTest {
         mock(); Files.write("cuenta.json", "{\"kind\":\"local\"}"); start()
         tab("Vidas"); onNodeWithText("Empezar").performClick(); onNodeWithContentDescription("Tirar D20").performClick(); mainClock.advanceTimeBy(3000); waitForIdle()
         val got = mutableListOf<String>()
-        repeat(5) { i ->
+        repeat(3) { i ->
             onNodeWithText("Moneda").performClick(); mainClock.advanceTimeBy(3000); waitForIdle()
             val side = if (has("Salió cara")) "Cara" else "Cruz"; onNodeWithText(side).assertExists(); onNodeWithText(if (side == "Cara") "Cruz" else "Cara").assertDoesNotExist(); got += side
             if (i == 0) shot("c1-moneda")

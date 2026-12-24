@@ -20,6 +20,7 @@ import kotlinx.serialization.json.*
     val n: String, val ci: String = "", val l: Boolean = false, /** m maná, d robo, r removal, w borra mesa */ val r: String = "", val cmc: Double = 0.0,
     val ok: Boolean = false, val cmd: Boolean = false, /** turno extra */ val x: Boolean = false, val cr: Boolean = false, val lg: String = "",
     val bas: Boolean = false, val bg: Boolean = false, val doc: Boolean = false, val pt: String = "", val many: Int = 1, val ty: String = "", val miss: Boolean = false, val t: Long = 0,
+    /** costo */ val mc: String = "", /** maná que da al girarse, "cantidad:colores" */ val pm: String = "", /** entra girada */ val et: Boolean = false,
 )
 
 private val WIPE = Regex("destroy all|exile all (creatures|nonland|other)|(all|each) creatures? gets? -|return all (nonland|creatures)")
@@ -46,9 +47,10 @@ fun infoOf(c: SfCard): Info {
         else -> ""
     }
     val many = if ("a deck can have any number of cards named" in t) 999 else Regex("a deck can have up to (\\w+) cards named").find(t)?.let { m -> when (val w = m.groupValues[1]) { "seven" -> 7; "nine" -> 9; else -> w.toIntOrNull() ?: 1 } } ?: 1
-    val lg = c.legalities["commander"] ?: ""
+    val lg = c.legalities["commander"] ?: ""; val front = c.oracle_text ?: c.card_faces?.firstOrNull()?.oracle_text ?: ""
     return Info(c.name, c.color_identity.joinToString(""), land, r, c.cmc, lg == "legal" || k in UNBAN, "Legendary" in type && "Creature" in type || "can be your commander" in t,
-        "extra turn" in t, "Creature" in type, lg, has("Basic"), has("Background"), "Time Lord Doctor" in type, pt, many, mainType(type), t = nowMs())
+        "extra turn" in t, "Creature" in type, lg, has("Basic"), has("Background"), "Time Lord Doctor" in type, pt, many, mainType(type), t = nowMs(),
+        mc = c.mana_cost ?: c.card_faces?.firstOrNull()?.mana_cost ?: "", pm = manaOf(front), et = entersTapped(front))
 }
 
 @Serializable data class ProfileCard(val k: String, val n: String, val p: Double = 0.0)
@@ -79,12 +81,12 @@ const val WEB = "https://magicmike2016.github.io/Mana-Mapplers/"
 /** Datos de cartas (Scryfall), decks de torneo (servidor propio), mazos oficiales y combos (Commander Spellbook). */
 class Oracle(private val http: HttpClient, private val sf: Scryfall) {
     private val ser = MapSerializer(String.serializer(), Info.serializer())
-    var info by mutableStateOf<Map<String, Info>>(Files.read("cartas-1.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: emptyMap()); private set
+    var info by mutableStateOf<Map<String, Info>>(Files.read("cartas-2.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: emptyMap()); private set
     private val lock = Mutex(); private val preLock = Mutex()
     private var pre: List<PreDeck>? = null
     private val pop = HashMap<String, List<String>>(); private val sb = HashMap<String, SbResult>()
 
-    private suspend fun keep(m: Map<String, Info>) { info = info + m; val s = info; withContext(Dispatchers.Default) { Files.write("cartas-1.json", json.encodeToString(ser, s)) } }
+    private suspend fun keep(m: Map<String, Info>) { info = info + m; val s = info; withContext(Dispatchers.Default) { Files.write("cartas-2.json", json.encodeToString(ser, s)) } }
 
     /** Carga las cartas que falten, de 75 en 75. */
     suspend fun load(names: Collection<String>, onProgress: (Int, Int) -> Unit = { _, _ -> }) = lock.withLock {
