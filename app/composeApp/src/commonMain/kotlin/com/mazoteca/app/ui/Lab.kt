@@ -18,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -57,9 +60,9 @@ fun RulesPanel(app: AppState, nav: Nav, d: Deck) {
     var err by remember { mutableStateOf(false) }; var tries by remember { mutableStateOf(0) }
     LaunchedEffect(d.cards.map { it.n }.toSet(), tries) { err = false; try { app.oracle.load(d.cards.map { it.n }) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = true } }
     val r = remember(d, app.x, app.oracle.info) { commanderRules(d, app.x, app.oracle.info) }
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable { mutableStateOf(true) }
     if (d.main().isEmpty()) return
-    Panel(Modifier.padding(top = 12.dp)) {
+    Panel {
         if (r.issues.isEmpty()) { if (r.pending) Status(if (err) "No se pudieron revisar las reglas sin internet." else "Revisando las reglas de Commander…") else Text("✓ Cumple las reglas de Commander", color = Ink.ok, fontWeight = FontWeight.Bold) }
         else {
             Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
@@ -113,7 +116,7 @@ fun ProposalScreen(app: AppState, nav: Nav, p: Proposal) {
                     if (p.note.isNotEmpty()) Status(p.note)
                     if (x.decks.any { it.name.equals(p.name, true) }) Status("Ya tienes un deck con este nombre. Se guardará como otro.", Ink.hot)
                     Primary("Pasar a mis decks", Modifier.fillMaxWidth()) { save(false) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Secondary("Pasar y armar", Modifier.weight(1f)) { save(true) }; Secondary("Análisis", Modifier.weight(1f)) { nav.go(Route.Analysis(null, p)) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Secondary("Pasar y armar", Modifier.weight(1f)) { save(true) }; Secondary("Análisis", Modifier.weight(1f)) { nav.go(Route.Analysis(p)) } }
                     FlowRow { TextButton(onClick = { shareText(p.name, shareLink(d)) }) { Text("Compartir enlace") }; TextButton(onClick = { shareText(p.name, deckText(d)) }) { Text("Compartir texto") }
                         p.cards.firstOrNull { it.s == "C" }?.let { Link("Lista en EDHREC", edhrec(it.n)) }; if (p.url.startsWith("https://")) Link("Fuente de la lista", p.url) }
                     if (p.credit) TopDeckCredit()
@@ -132,18 +135,21 @@ fun ProposalScreen(app: AppState, nav: Nav, p: Proposal) {
 
 /* ---------- análisis ---------- */
 class AnalysisModel(private val app: AppState, private val id: String?, private val p: Proposal?) {
-    var started = false
+    private var run: Job? = null
+    /** Las cartas que ya se analizaron; si el deck cambia se vuelve a revisar. */
+    private var seen: List<DeckCard>? = null
+    fun ensure() { if (seen != deck?.cards) start() }
     val deck get() = if (id != null) app.store.decks[id] else p?.deck()
     var busy by mutableStateOf(true); var err by mutableStateOf<String?>(null)
     var sb by mutableStateOf<SbResult?>(null); var sbErr by mutableStateOf<String?>(null)
     var useCol by mutableStateOf(true); var swaps by mutableStateOf<Swaps?>(null); var optErr by mutableStateOf<String?>(null); private var job: Job? = null
-    fun start() = app.scope.launch {
+    fun start() { run?.cancel(); job?.cancel(); seen = deck?.cards; run = app.scope.launch {
         busy = true; err = null; sb = null; sbErr = null; val d = deck ?: return@launch
         try { app.oracle.load(d.cards.map { it.n }) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e); busy = false; return@launch }
         busy = false
         launch { try { sb = app.oracle.combos(d) } catch (e: CancellationException) { throw e } catch (e: Exception) { sbErr = msg(e) } }
         if (id != null && d.fmt == "Commander") compare()
-    }
+    } }
     fun compare() { job?.cancel(); swaps = null; optErr = null; job = app.scope.launch {
         val d = deck ?: return@launch
         try {
@@ -152,18 +158,22 @@ class AnalysisModel(private val app: AppState, private val id: String?, private 
             swaps = withContext(Dispatchers.Default) { swapsFor(d, x, f, cand) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { optErr = msg(e) }
     } }
-    fun swap(s: Swap) { val i = id ?: return; app.change("${s.inName} entra; ${s.outName} pasa a posibles cartas.") { it.swap(i, s.out, s.inName) }; swaps = swaps?.let { w -> w.copy(list = w.list.filter { it.out != s.out && it.into != s.into }) } }
+    fun swap(s: Swap) { val i = id ?: return; app.change("${s.inName} entra; ${s.outName} pasa a posibles cartas.") { it.swap(i, s.out, s.inName) }; seen = deck?.cards; swaps = swaps?.let { w -> w.copy(list = w.list.filter { it.out != s.out && it.into != s.into }) } }
 }
 private val SBTAG = mapOf("R" to "Ruthless", "S" to "Spicy", "P" to "Powerful", "O" to "Oddball", "C" to "Core", "E" to "Exhibition", "B" to "con cartas prohibidas")
-private val PIE = mapOf('W' to Color(0xFFF4E7B8), 'U' to Color(0xFF7DB7E8), 'B' to Color(0xFFA99AA6), 'R' to Color(0xFFF08C6E), 'G' to Color(0xFF7CC995), 'C' to Color(0xFFB9C3C6))
 
 @Composable
 fun AnalysisScreen(app: AppState, nav: Nav, r: Route.Analysis) {
-    val m = remember(r) { r.model ?: AnalysisModel(app, r.id, r.p).also { r.model = it } }; LaunchedEffect(m) { if (!m.started) { m.started = true; m.start() } }
-    val d = m.deck ?: run { LaunchedEffect(Unit) { nav.back() }; return }; val info = app.oracle.info
-    Column(Modifier.fillMaxSize()) {
-        Bar("Análisis: ${d.name}", nav.back)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val m = remember(r) { r.model ?: AnalysisModel(app, null, r.p).also { r.model = it } }
+    Column(Modifier.fillMaxSize()) { Bar("Análisis: ${r.p.name}", nav.back); AnalysisBody(app, nav, m, false) }
+}
+
+/** Se usa como pantalla (listas por guardar) y como pestaña de tus decks ([own]). */
+@Composable
+fun AnalysisBody(app: AppState, nav: Nav, m: AnalysisModel, own: Boolean) {
+    val d = m.deck ?: return; val info = app.oracle.info
+    LaunchedEffect(m, d.cards) { m.ensure() }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (m.err != null) { Text(m.err!!, color = Ink.hot); Secondary("Reintentar") { m.start() }; return@Column }
             if (m.busy) { Loading("Revisando las cartas…"); return@Column }
             val n = remember(d, info) { numbersOf(d, info) }; val b = remember(d, info, m.sb) { bracketOf(d.main(), info, m.sb) }
@@ -177,7 +187,7 @@ fun AnalysisScreen(app: AppState, nav: Nav, r: Route.Analysis) {
                 val pr = c.combo?.produces.orEmpty().mapNotNull { it.feature?.name?.ifEmpty { null } }.take(3); if (pr.isNotEmpty()) Status("Logra: " + pr.joinToString()); c.combo?.id?.let { Link("Cómo funciona", "https://commanderspellbook.com/combo/$it/") } } }
             if (cs.size > 12) Status("Y ${cs.size - 12} más.")
             m.sb?.bracketTag?.let { Status("Commander Spellbook etiqueta el deck como ${SBTAG[it] ?: it}.") }
-            if (r.id != null && d.fmt == "Commander") {
+            if (own && d.fmt == "Commander") {
                 Head("Mejora tu deck", "Con tus posibles cartas y tu colección")
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Incluir cartas libres de mi colección", Modifier.weight(1f)); Switch(m.useCol, { m.useCol = it; m.compare() }) }
                 val s = m.swaps
@@ -202,11 +212,10 @@ fun AnalysisScreen(app: AppState, nav: Nav, r: Route.Analysis) {
             if (tips.isEmpty()) Text("Va bien balanceado en lo básico.", color = Ink.ok) else tips.forEach { Text("• $it", fontSize = 14.sp) }
             Status("El conteo de ramp, robo y removal se hace leyendo el texto de cada carta; puede fallar en cartas raras.")
             Head("Tipos de carta"); Panel { n.types.forEach { (l, v) -> Row { Text(l, Modifier.weight(1f)); Text("$v", fontWeight = FontWeight.Bold) } } }
-            if (n.colors.isNotEmpty()) { Head("Colores", "Cartas que piden cada color"); Row(Modifier.fillMaxWidth().height(18.dp).clip(CircleShape)) { n.colors.forEach { (c, v) -> Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(PIE[c] ?: Ink.mut)) } }; Status(n.colors.joinToString(" · ") { (c, v) -> "${COLOR_NAMES[c]?.replaceFirstChar { it.uppercase() }} $v" }) }
+            if (n.colors.isNotEmpty()) { Head("Colores", "Cartas que piden cada color"); Row(Modifier.fillMaxWidth().height(18.dp).clip(CircleShape)) { n.colors.forEach { (c, v) -> Box(Modifier.weight(v.toFloat()).fillMaxHeight().background(PIPS[c] ?: Ink.mut)) } }; Status(n.colors.joinToString(" · ") { (c, v) -> "${COLOR_NAMES[c]?.replaceFirstChar { it.uppercase() }} $v" }) }
             if (n.missing > 0) Status("${plural(n.missing, "carta no se encontró", "cartas no se encontraron")} en Scryfall y no se cuentan.")
             Spacer(Modifier.height(30.dp))
         }
-    }
 }
 
 /* ---------- ideas para completar un deck ---------- */
@@ -279,7 +288,7 @@ fun IdeasScreen(app: AppState, nav: Nav) {
                 Head("¿Qué comandantes usan una carta?")
                 OutlinedTextField(card, { card = it }, Modifier.fillMaxWidth(), label = { Text("Carta, en inglés") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (card.isNotBlank()) nav.go(Route.TopFor(card.trim())) }), trailingIcon = { IconButton(onClick = { if (card.isNotBlank()) nav.go(Route.TopFor(card.trim())) }) { Icon(Icons.Default.Search, "Buscar comandantes") } })
                 Head("Decks oficiales que más se parecen a lo que tienes", "Como salieron de la caja. Revisa las cartas prohibidas actuales antes de jugar.")
-                OutlinedTextField(q, { q = it; n = 20 }, Modifier.fillMaxWidth(), label = { Text("Buscar por carta, comandante o deck") }, singleLine = true)
+                OutlinedTextField(q, { q = it; n = 20 }, Modifier.fillMaxWidth(), label = { Text("Buscar por carta, comandante o deck") }, singleLine = true, keyboardOptions = DoneKey)
                 if (preErr != null) { Text(preErr!!, color = Ink.hot); Secondary("Reintentar") { tries++ } } else if (pre == null) Loading("Cargando listas…") else if (list.isEmpty()) Status("Ningún deck oficial coincide. Prueba con el nombre en inglés.")
             } }
             items(list.take(n), key = { it.first.n + it.first.s }) { (d, m) ->
@@ -316,28 +325,41 @@ private object BuildCache { var list: List<CmdName>? = null }
 fun BuildScreen(app: AppState, nav: Nav) {
     var cmd by rememberSaveable { mutableStateOf("") }; var br by rememberSaveable { mutableStateOf(2) }; var busy by remember { mutableStateOf(false) }; var step by remember { mutableStateOf("") }; var err by remember { mutableStateOf<String?>(null) }; var check by remember { mutableStateOf<String?>(null) }
     var sug by remember { mutableStateOf<List<String>>(emptyList()) }; var picked by rememberSaveable { mutableStateOf("") }
-    val sc = rememberCoroutineScope(); val x = app.x; val info = app.oracle.info
+    val sc = rememberCoroutineScope(); val x = app.x; val info = app.oracle.info; val focus = LocalFocusManager.current
+    var only by rememberSaveable { mutableStateOf(false) }; var uSel by rememberSaveable { mutableStateOf(0) }; var unis by remember { mutableStateOf<Pair<String, List<Universe>>?>(null) }; var uErr by remember { mutableStateOf<String?>(null) }
+    val none = "No encontré en qué colección salió ese comandante. Revisa el nombre en inglés."
+    // al elegir comandante se buscan las colecciones donde salió
+    LaunchedEffect(only, cmd, picked) { uErr = null; if (!only || cmd.trim().length < 3 || unis?.first == keyOf(cmd)) return@LaunchedEffect; if (cmd != picked) delay(900)
+        try { val k = keyOf(cmd); val l = app.oracle.universes(cmd.trim()); if (unis != null) uSel = 0; unis = k to l; if (l.isEmpty()) uErr = none } catch (e: CancellationException) { throw e } catch (e: Exception) { uErr = msg(e) } }
     var pop by remember { mutableStateOf(BuildCache.list) }
     LaunchedEffect(Unit) { if (pop == null) try { pop = app.oracle.commanders(); BuildCache.list = pop } catch (e: CancellationException) { throw e } catch (e: Exception) {}
         try { check = ""; app.oracle.load(x.freeKeys().map { x.nameOf(it) }) { a, b -> check = "Revisando tu colección: $a de $b cartas…" } } catch (e: CancellationException) { throw e } catch (e: Exception) {}; check = null }
     val own = remember(x, info, pop) { val p = pop.orEmpty().associate { keyOf(it.name) to it.decks }; x.freeKeys().filter { info[it]?.let { i -> i.cmd && i.ok } == true }.sortedWith(compareByDescending<String> { p[it] ?: 0 }.thenBy { it }) }
     LaunchedEffect(cmd) { if (cmd.trim().length < 3 || cmd == picked) { sug = emptyList(); return@LaunchedEffect }; delay(300); val t = keyOf(cmd)
         sug = (own.map { x.nameOf(it) } + pop.orEmpty().map { it.name }).distinct().filter { t in keyOf(it) }.take(6).ifEmpty { try { app.sf.autocomplete(cmd).take(6) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() } } }
-    fun run() { if (busy || cmd.isBlank()) return; busy = true; err = null; sug = emptyList(); step = "Buscando el comandante…"; sc.launch { try {
+    fun run() { if (busy || cmd.isBlank()) return; focus.clearFocus(); busy = true; err = null; sug = emptyList(); step = "Buscando el comandante…"; sc.launch { try {
         app.oracle.load(listOf(cmd)); val c = app.oracle.info[keyOf(cmd)]
         if (c == null || c.miss) throw Exception("No encontré esa carta. Escribe el nombre en inglés."); if (!c.cmd) throw Exception("${c.n} no puede ser comandante."); if (!c.ok) throw Exception("${c.n} está prohibida en Commander.")
-        val f = app.oracle.fit(c.n, app.x.freeKeys().map { app.nameOf(it) }) { step = it }; step = "Armando…"; val s = app.x; val p = withContext(Dispatchers.Default) { buildDeck(br, s, f) }; nav.go(Route.View(p))
+        var u: Universe? = null; var pool: List<String>? = null
+        if (only) { step = "Buscando su colección…"; val k = keyOf(cmd); val l = unis?.takeIf { it.first == k }?.second ?: app.oracle.universes(c.n).also { uSel = 0; unis = k to it }
+            u = l.getOrNull(uSel) ?: l.firstOrNull() ?: throw Exception(none); step = "Buscando las cartas de ${u.name}…"; pool = app.oracle.pool(u, c.ci) }
+        val f = app.oracle.fit(c.n, app.x.freeKeys().map { app.nameOf(it) }, pool) { step = it }; step = "Armando…"; val s = app.x; val p = withContext(Dispatchers.Default) { buildDeck(br, s, f, pool?.toSet(), u?.name ?: "") }; nav.go(Route.View(p))
     } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e) }; busy = false } }
     Column(Modifier.fillMaxSize()) {
         Bar("Arma tu mazo", nav.back)
         Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Status("El deck usa primero tus cartas libres, agrega las imprescindibles aunque no las tengas, y completa 100 con sugeridas.")
-            OutlinedTextField(cmd, { cmd = it }, Modifier.fillMaxWidth(), label = { Text("Comandante, en inglés") }, singleLine = true)
+            OutlinedTextField(cmd, { cmd = it }, Modifier.fillMaxWidth(), label = { Text("Comandante, en inglés") }, singleLine = true, keyboardOptions = DoneKey)
             sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { picked = s; cmd = s }.padding(vertical = 10.dp), fontWeight = FontWeight.SemiBold) }
             if (own.isNotEmpty()) { Text("Comandantes que ya tienes libres", fontWeight = FontWeight.Bold); LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(own.take(40)) { k -> val n = x.nameOf(k); Column(Modifier.width(92.dp).clickable { picked = n; cmd = n }.then(if (keyOf(cmd) == k) Modifier.border(3.dp, Ink.acc, CardShape) else Modifier)) { CardPic(app.imageFor(n), n, Modifier.fillMaxWidth()); Text(n, fontSize = 12.sp, maxLines = 2, lineHeight = 15.sp, overflow = TextOverflow.Ellipsis) } } } }
             check?.let { if (it.isNotEmpty()) Status(it) }
             Text("Bracket", fontWeight = FontWeight.Bold)
             BRACKETS.forEachIndexed { i, (n, t) -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (br == i + 1) Ink.acc.copy(alpha = .16f) else Ink.surface).clickable { br = i + 1 }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(br == i + 1, null); Column(Modifier.padding(start = 12.dp)) { Text("${i + 1}. $n", fontWeight = FontWeight.Bold); Status(t) } } }
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (only) Ink.acc.copy(alpha = .16f) else Ink.surface).toggleable(only, role = Role.Switch) { only = it }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) { Text("Solo cartas de su misma colección", fontWeight = FontWeight.Bold); Status("Para Universes Beyond, como Marvel o Fallout. Usa las cartas que salieron en esa colección y en sus decks de Commander.") }; Switch(only, null) }
+            if (only && cmd.trim().length >= 3) { val l = unis?.takeIf { it.first == keyOf(cmd) }?.second
+                if (uErr != null) Text(uErr!!, color = Ink.hot) else if (l == null) Status("Buscando su colección…") else if (l.size == 1) Status("Colección: ${l[0].name}", Ink.ok)
+                else if (l.size > 1) { Text("¿De cuál colección?", fontWeight = FontWeight.Bold); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { l.forEachIndexed { i, u -> Pill(u.name, i == uSel) { uSel = i } } } } }
             err?.let { Text(it, color = Ink.hot) }
             if (busy) Loading(step) else Primary("Armar deck", Modifier.fillMaxWidth(), cmd.isNotBlank()) { run() }
             Status("Respeta los Game Changers y el maná rápido de cada bracket, según las reglas del 14 de diciembre de 2026. No detecta combos: abre Análisis antes de jugar en brackets 1 a 3."); TopDeckCredit(); Spacer(Modifier.height(30.dp))
@@ -378,6 +400,6 @@ fun RenameScreen(app: AppState, nav: Nav, k: String) {
     fun save(v: String) { busy = true; err = null; sc.launch { try { val c = app.sf.named(v) ?: throw Exception("Esa carta no existe en Scryfall. Elige una de las sugerencias."); app.change("Nombre corregido: ${c.name}.") { it.renameCard(k, c.name) }; nav.back(); nav.back() } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e) }; busy = false } }
     Column(Modifier.fillMaxSize()) { Bar("Corregir nombre", nav.back)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Status("No encontramos “$old” en Scryfall. Escribe el nombre en inglés y elige una de las cartas sugeridas."); OutlinedTextField(n, { n = it }, Modifier.fillMaxWidth(), label = { Text("Nombre correcto") }, singleLine = true); err?.let { Text(it, color = Ink.hot) }
+            Status("No encontramos “$old” en Scryfall. Escribe el nombre en inglés y elige una de las cartas sugeridas."); OutlinedTextField(n, { n = it }, Modifier.fillMaxWidth(), label = { Text("Nombre correcto") }, singleLine = true, keyboardOptions = DoneKey); err?.let { Text(it, color = Ink.hot) }
             if (busy) Loading("Revisando en Scryfall…") else sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { save(s) }.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold) } } }
 }

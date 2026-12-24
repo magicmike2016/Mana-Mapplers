@@ -22,7 +22,7 @@ class LabTest {
     private fun ComposeUiTest.shot(n: String) { waitForIdle(); File(out, "$n.png").writeBytes(Image.makeFromBitmap(onAllNodes(isRoot()).onLast().captureToImage().asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes) }
     private val types = mapOf("Krenko, Mob Boss" to "Legendary Creature — Goblin", "Goblin Chieftain" to "Creature — Goblin", "Lightning Bolt" to "Instant", "Mountain" to "Basic Land — Mountain", "Counterspell" to "Instant", "Skirk Prospector" to "Creature — Goblin", "Impact Tremors" to "Enchantment")
     private fun card(n: String, i: Int = 1) = buildJsonObject { put("name", n); put("set", "tst"); put("set_name", "Colección de prueba"); put("collector_number", "$i"); put("cmc", 2); put("type_line", types[n] ?: "Artifact"); put("mana_cost", if (n == "Mountain") "" else "{1}{R}"); put("oracle_text", if (n == "Mountain") "({T}: Add {R}.)" else if (n == "Lightning Bolt") "Deals 3 damage to any target." else "Add {R}."); putJsonArray("color_identity") { if (n == "Counterspell") add("U") else if (n !in listOf("Sol Ring", "Skullclamp")) add("R") }; putJsonObject("prices") { put("usd", "1.50") }; putJsonObject("legalities") { put("commander", "legal") } }
-    private var offline = false; private var combos = 0
+    private var offline = false; private var combos = 0; private var pools = 0
     private fun mock(s: Store) {
         DesktopDir.dir = File(System.getProperty("java.io.tmpdir"), "mazo-lab-" + System.nanoTime()).apply { mkdirs() }; Files.write("cuenta.json", "{\"kind\":\"local\"}"); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), s))
         val h = headersOf(HttpHeaders.ContentType, "application/json")
@@ -31,9 +31,12 @@ class LabTest {
             if (offline) throw java.io.IOException("sin red")
             fun ok(t: String) = respond(t, headers = h)
             when {
-                "/cards/collection" in u -> { val ids = json.parseToJsonElement(b).jsonObject["identifiers"]!!.jsonArray.map { it.jsonObject }; val known = ids.mapNotNull { it["name"]?.jsonPrimitive?.content }.filter { it != "Cartainventada" }
+                "/cards/collection" in u -> { val ids = json.parseToJsonElement(b).jsonObject["identifiers"]!!.jsonArray.map { it.jsonObject }; val known = ids.mapNotNull { it["name"]?.jsonPrimitive?.content }.filter { it != "Cartainventada" && !it.startsWith("Este texto") }
                     ok(buildJsonObject { put("data", JsonArray(known.map { card(it) } + ids.filter { "set" in it }.map { card("Sol Ring") })) }.toString()) }
                 "e:c21" in u || "e:tst" in u -> ok(buildJsonObject { put("data", JsonArray(listOf("Sol Ring", "Opt", "Lightning Bolt", "Skullclamp").mapIndexed { i, n -> card(n, 260 + i) })) }.toString())
+                u.endsWith("/sets") -> ok("""{"data":[{"code":"msh","name":"Marvel Super Heroes","released_at":"2026-06-01","set_type":"expansion"},{"code":"msc","name":"Marvel Commander","parent_set_code":"msh","released_at":"2026-06-01","set_type":"commander"},{"code":"tmsh","name":"Fichas","parent_set_code":"msh","set_type":"token"},{"code":"c21","name":"Commander 2021","released_at":"2021-04-01","set_type":"commander"}]}""")
+                "unique=prints" in u && "Krenko" in u -> ok(buildJsonObject { put("data", JsonArray(listOf("msc", "c21").map { c -> JsonObject(card("Krenko, Mob Boss") + ("set" to JsonPrimitive(c))) })) }.toString())
+                "e:msh or e:msc" in u -> { pools++; assertFalse("tmsh" in u); assertTrue("id<=r" in u, u); ok(buildJsonObject { put("data", JsonArray(listOf("Skirk Prospector", "Goblin Chieftain").map { card(it) })) }.toString()) }
                 "id<=" in u -> ok(buildJsonObject { put("data", JsonArray(listOf("Skirk Prospector", "Impact Tremors", "Lightning Bolt").map { card(it) })) }.toString())
                 "/cards/named" in u && "Cartainventada" in u -> respond("{}", HttpStatusCode.NotFound, h)
                 "/cards/named" in u -> ok(card(u.substringAfter("=").replace("+", " ")).toString())
@@ -65,18 +68,48 @@ class LabTest {
 
     @Test fun deckTools() = runDesktopComposeUiTest(780, 1688) {
         mock(seed()); start(); tab("Decks"); wait("⚠ Revisa reglas"); shot("e0-decks"); tap("Goblins")
-        wait("⚠ No cumple las reglas"); shot("e1-deck"); onNodeWithContentDescription("Ver detalles").performClick(); wait("Fuera de la identidad"); shot("e2-reglas")
+        wait("de reglas · Ver"); shot("e1-deck"); tap("Información"); wait("⚠ No cumple las reglas"); wait("Fuera de la identidad"); shot("e2-reglas")
         // análisis: bracket, combos, cambios
         tap("Análisis"); wait("Dos cartas"); wait("Hacer el cambio"); shot("e3-analisis"); assertTrue(has("4 · High-Power"))
         tap("Hacer el cambio"); val s = saved().decks["k"]!!; assertTrue(s.cards.any { it.n == "Lightning Bolt" && it.s == "" } && s.cards.any { it.s == "S" }, "${s.cards}")
         onNodeWithText("Curva de maná").performScrollTo(); shot("e4-curva"); val c0 = combos; onAllNodesWithText("Skullclamp").onFirst().let { it.performScrollTo(); it.performClick() }; wait("Comandantes que la usan"); back(); wait("Curva de maná"); assertEquals(c0, combos)
-        back()
-        tap("Ideas"); wait("Para conseguir"); shot("e5-ideas"); mainClock.advanceTimeBy(9000); waitForIdle(); onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Agregar Impact Tremors")); onNodeWithContentDescription("Agregar Impact Tremors").performClick(); waitForIdle(); assertTrue(saved().decks["k"]!!.cards.any { it.n == "Impact Tremors" }); back(); mainClock.advanceTimeBy(9000); waitForIdle()
+        tap("Información"); tap("Ideas para completar"); wait("Para conseguir"); shot("e5-ideas"); mainClock.advanceTimeBy(9000); waitForIdle(); onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Agregar Impact Tremors")); onNodeWithContentDescription("Agregar Impact Tremors").performClick(); waitForIdle(); assertTrue(saved().decks["k"]!!.cards.any { it.n == "Impact Tremors" }); back(); mainClock.advanceTimeBy(9000); waitForIdle()
         // seleccionar varias y mandarlas a otro deck
-        tap("Quitar o mover"); onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Seleccionar Mountain")); onNodeWithContentDescription("Seleccionar Mountain").performClick(); shot("e6-seleccion")
+        tap("Cartas"); tap("Seleccionar"); onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Seleccionar Mountain")); onNodeWithContentDescription("Seleccionar Mountain").performClick(); shot("e6-seleccion")
         tap("A otro deck"); shot("e7-destino"); tap("Al deck"); assertEquals(30, saved().decks["o"]!!.cards.first { it.n == "Mountain" }.q)
         // comandante
-        tap("Terminar"); onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cambiar")); tap("Cambiar"); shot("e8-comandante"); tap("Krenko, Mob Boss"); assertTrue(saved().decks["k"]!!.cards.none { it.s == "C" })
+        onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Terminar")); tap("Terminar"); onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cambiar")); tap("Cambiar"); shot("e8-comandante"); tap("Krenko, Mob Boss"); assertTrue(saved().decks["k"]!!.cards.none { it.s == "C" })
+    }
+
+    @Test fun deckView() = runDesktopComposeUiTest(780, 1688) {
+        val junk = "Este texto no es una carta y se coló al pegar la lista"
+        mock(seed().let { s -> s.copy(decks = s.decks + ("k" to s.decks["k"]!!.let { it.copy(cards = it.cards + DeckCard(junk, 2024)) })) }); start(); tab("Decks"); tap("Goblins"); wait("En el deck"); wait("de reglas · Ver"); shot("l1-deck")
+        val list = onNode(hasScrollToNodeAction())
+        assertTrue(onAllNodesWithContentDescription("Costo: 1, rojo").fetchSemanticsNodes().isNotEmpty())
+        // de un toque se va el renglón completo, no de uno en uno
+        list.performScrollToNode(hasText("No reconocidas")); list.performScrollToNode(hasText(junk)); shot("l2-raro"); tap("Quitar"); assertTrue(saved().decks["k"]!!.cards.none { it.n == junk }); assertFalse(has("No reconocidas"))
+        mainClock.advanceTimeBy(9000); waitForIdle()
+        list.performScrollToNode(hasContentDescription("Una más de Sol Ring")); onNodeWithContentDescription("Una más de Sol Ring").performClick(); waitForIdle(); assertEquals(2, saved().decks["k"]!!.cards.first { it.n == "Sol Ring" }.q)
+        repeat(2) { onNodeWithContentDescription("Quitar Sol Ring").performClick(); waitForIdle() }; assertTrue(saved().decks["k"]!!.cards.none { it.n == "Sol Ring" }); mainClock.advanceTimeBy(9000); waitForIdle()
+        list.performScrollToNode(hasText("Por tipo")); tap("Por tipo"); tap("Por precio"); assertFalse(has("Instantáneos")); shot("l3-precio")
+        // mantener presionada una carta empieza la selección
+        list.performScrollToNode(hasContentDescription("Una más de Counterspell")); onNodeWithText("Counterspell").performTouchInput { longClick() }; waitForIdle(); wait("1 seleccionada"); tap("A posibles"); assertEquals("S", saved().decks["k"]!!.cards.first { it.n == "Counterspell" }.s)
+    }
+
+    @Test fun keyboardCloses() = runDesktopComposeUiTest(780, 1688) {
+        mock(seed()); start(); tab("Decks"); tap("Goblins"); tap("Añade cartas"); val f = onNode(hasSetTextAction())
+        f.performClick(); f.performTextInput("i"); f.assertIsFocused(); onNodeWithContentDescription("Agregar Lightning Bolt").performClick(); waitForIdle(); f.assertIsNotFocused()
+        f.performClick(); f.assertIsFocused(); onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(durationMillis = 200) }; waitForIdle(); f.assertIsNotFocused()
+        f.performClick(); f.assertIsFocused(); onNodeWithText("Van a:").performClick(); waitForIdle(); f.assertIsNotFocused()
+        f.performClick(); f.performImeAction(); waitForIdle(); f.assertIsNotFocused()
+        // tocar el propio campo no lo cierra
+        f.performClick(); waitForIdle(); f.assertIsFocused()
+    }
+
+    @Test fun sameCollection() = runDesktopComposeUiTest(780, 1688) {
+        mock(seed()); start(); tap("Arma tu mazo"); wait("Bracket"); onNode(hasSetTextAction()).performTextInput("Krenko, Mob Boss"); tap("Solo cartas de su misma colección"); wait("¿De cuál colección?"); onNodeWithText("Commander 2021").assertExists(); tap("Marvel Super Heroes"); shot("m1-coleccion")
+        onAllNodesWithText("Armar deck").onFirst().let { it.performScrollTo(); it.performClick() }; wait("Solo lleva cartas que salieron en Marvel Super Heroes"); shot("m2-propuesta"); assertEquals(1, pools); tap("Pasar a mis decks"); waitForIdle()
+        val d = saved().decks.values.first { it.name == "Krenko B2" }; assertEquals(100, d.cards.sumOf { it.q }); assertEquals(setOf("Krenko, Mob Boss", "Goblin Chieftain", "Skirk Prospector", "Mountain"), d.cards.map { it.n }.toSet())
     }
 
     @Test fun buildAndTake() = runDesktopComposeUiTest(780, 1688) {
@@ -106,7 +139,7 @@ class LabTest {
     }
 
     @Test fun offlineSaysSo() = runDesktopComposeUiTest(780, 1688) {
-        mock(seed()); offline = true; start(); tap("Ideas"); wait("No se pudo consultar el top"); back(); tab("Decks"); tap("Goblins"); wait("⚠ No cumple"); tap("Análisis"); waitUntil(timeoutMillis = 40_000) { has("No se pudo conectar con Scryfall") }; offline = false; tap("Reintentar"); wait("Bracket estimado")
+        mock(seed()); offline = true; start(); tap("Ideas"); wait("No se pudo consultar el top"); back(); tab("Decks"); tap("Goblins"); wait("de reglas · Ver"); tap("Análisis"); waitUntil(timeoutMillis = 40_000) { has("No se pudo conectar con Scryfall") }; offline = false; tap("Reintentar"); wait("Bracket estimado")
     }
 
     @Test fun wrongName() = runDesktopComposeUiTest(780, 1688) {

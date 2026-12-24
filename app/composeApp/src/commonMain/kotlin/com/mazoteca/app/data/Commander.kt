@@ -114,12 +114,12 @@ class Fit(val ck: String, val c: Info, val prof: Profile, pre: List<PreDeck>, va
 fun officialCards(ck: String, pre: List<PreDeck>) = pre.filter { d -> d.m.any { keyOf(it) == ck } }.flatMap { d -> d.cards.map { it.n } }
 
 /** Junta todo lo que se sabe de un comandante; carga las cartas que falten. */
-suspend fun Oracle.fit(commander: String, extra: List<String>, onStep: (String) -> Unit = {}): Fit {
+suspend fun Oracle.fit(commander: String, extra: List<String>, pool: List<String>? = null, onStep: (String) -> Unit = {}): Fit {
     load(listOf(commander)); val ck = keyOf(commander); val c = info[ck]
     if (c == null || c.miss) throw Exception("No encontré a $commander en Scryfall.")
     val prof = profile(ck); val pre = preconsOrNone()
     load(prof.cards.map { it.n } + officialCards(ck, pre) + staples(c) + CORE + extra) { a, b -> onStep("Revisando cartas: $a de $b…") }
-    return Fit(ck, c, prof, pre, popular(c.ci), info)
+    return Fit(ck, c, prof, pre, pool ?: popular(c.ci), info)
 }
 
 /* ---------- ideas para completar ---------- */
@@ -169,11 +169,12 @@ data class Proposal(val name: String, val cards: List<DeckCard>, val from: Strin
     fun deck(id: String = "", col: Int = 0) = Deck(id, name, fmt, col, cards.groupBy { keyOf(it.n) + "|" + it.s }.values.map { g -> g[0].copy(q = g.sumOf { it.q }) })
 }
 
-fun buildDeck(br: Int, x: Index, f: Fit): Proposal {
+/** Con [only] usa solo esas cartas (las de una colección, [uname]) y tierras básicas. */
+fun buildDeck(br: Int, x: Index, f: Fit, only: Set<String>? = null, uname: String = ""): Proposal {
     val info = f.info; val c = f.c; val gcMax = listOf(0, 0, 3, 6, 99)[br - 1]; val fastMax = listOf(0, 0, 0, 3, 99)[br - 1]
     var gc = 0; var fast = 0; var xt = 0; var spells = 0; var landN = 0; val roles = HashMap<Char, Int>()
     val pick = LinkedHashMap<String, Info>(); val must = LinkedHashSet<String>(); val sug = LinkedHashSet<String>()
-    fun ok(k: String) = f.legal(k) && !(br <= 4 && k in LAND_WIPE)
+    fun ok(k: String) = f.legal(k) && !(br <= 4 && k in LAND_WIPE) && (only == null || k in only)
     fun take(k: String): Boolean {
         if (k in pick || !ok(k)) return false
         val i = info[k]!!; val g = k in GAME_CHANGERS; val q = k in FAST
@@ -207,6 +208,7 @@ fun buildDeck(br: Int, x: Index, f: Fit): Proposal {
         cols.forEachIndexed { i, ch -> val q = if (i == cols.lastIndex) left - used else (left.toDouble() * wt[i] / wt.sum()).roundToInt(); used += q; if (q > 0) basics += DeckCard(BASE[ch]!!, q) } } }
     val lands = landN + maxOf(left, 0); val added = must + sug
     val notes = listOfNotNull(
+        if (only != null) "Solo lleva cartas que salieron en $uname, más tierras básicas." else null,
         "Usa ${plural(pick.keys.count { x.free(it) > 0 }, "carta libre tuya", "cartas libres tuyas")}, ${plural(must.size, "imprescindible", "imprescindibles")} y ${plural(sug.size, "sugerida", "sugeridas")}. De ellas, ${added.count { (x.own[it] ?: 0) == 0 }} no las tienes y ${added.count { (x.own[it] ?: 0) > 0 && x.free(it) <= 0 }} están en otro deck.",
         if (f.prof.decks >= 5) "Las imprescindibles salen de ${f.prof.decks} decks de torneo con este comandante." else "Este comandante tiene ${f.prof.decks} decks de torneo, así que las sugerencias vienen de sus decks oficiales y de las cartas más jugadas en sus colores.",
         if (lands > landT) "Lleva ${lands - landT} tierras de más porque no hubo suficientes cartas para completar." else null, if (br <= 3) "Revisa que no haya combos de dos cartas." else null, if (f.prof.err) "No se pudo consultar el servidor de decks de torneo." else null)

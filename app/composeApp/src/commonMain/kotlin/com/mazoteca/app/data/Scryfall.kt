@@ -41,6 +41,9 @@ import kotlinx.serialization.json.*
 }
 @Serializable data class SfList(val data: List<SfCard> = emptyList(), val has_more: Boolean = false, val next_page: String? = null, val not_found: List<JsonObject> = emptyList())
 
+@Serializable data class SfSet(val code: String = "", val name: String = "", val parent_set_code: String? = null, val released_at: String? = null, val set_type: String = "", val digital: Boolean = false)
+@Serializable data class SfSets(val data: List<SfSet> = emptyList())
+
 /** Sin acentos: Android (OkHttp) rechaza la petición completa si un encabezado los trae. */
 private const val SF_AGENT = "Mazoteca/0.5 (+https://github.com/magicmike2016/Mana-Mapplers)"
 
@@ -106,6 +109,13 @@ class Scryfall(private val http: HttpClient) {
         }
     }
 
+    /** Una búsqueda completa, página por página. */
+    suspend fun searchAll(q: String, extra: String, pages: Int): List<SfCard> {
+        var page = search(q, extra) ?: return emptyList(); val out = page.data.toMutableList(); var n = 1
+        while (page.has_more && n++ < pages) { val nx = page.next_page ?: break; if (!nx.startsWith(base)) break; page = list(nx) ?: break; out += page.data }
+        return out
+    }
+
     /** Todas las cartas de una colección, en orden de número. */
     suspend fun set(code: String, onPage: (List<SfCard>) -> Unit) {
         var page = list(base + "cards/search?unique=prints&order=set&dir=asc&q=" + "e:${code.lowercase()} game:paper".encodeURLParameter()) ?: return
@@ -125,8 +135,12 @@ class Scryfall(private val http: HttpClient) {
         return SfList(all, not_found = nf)
     }
 
+    private var setList: List<SfSet>? = null
+    /** Todas las ediciones; se consultan una vez por sesión. */
+    suspend fun sets(): List<SfSet> = setList ?: (call(base + "sets", true)?.let { json.decodeFromString(SfSets.serializer(), it.bodyAsText()).data } ?: emptyList()).also { if (it.isNotEmpty()) setList = it }
+
     /** Códigos de todas las ediciones, para corregir lo que lee la cámara. */
-    suspend fun setCodes(): List<String> = call(base + "sets", true)?.let { r -> json.parseToJsonElement(r.bodyAsText()).jsonObject["data"]?.jsonArray?.mapNotNull { it.jsonObject["code"]?.jsonPrimitive?.content?.uppercase() } } ?: emptyList()
+    suspend fun setCodes(): List<String> = sets().map { it.code.uppercase() }
 
     suspend fun usdToMxn(): Double? = try {
         val r = http.get("https://api.frankfurter.dev/v1/latest?from=USD&to=MXN") { header(HttpHeaders.Accept, "application/json") }

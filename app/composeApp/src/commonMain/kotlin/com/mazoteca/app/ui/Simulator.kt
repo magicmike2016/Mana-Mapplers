@@ -146,7 +146,7 @@ fun SimScreen(app: AppState, nav: Nav, r: Route.Simulate) {
     zone?.let { z -> val l = if (z == Zone.Grave) s.grave else s.exile; ModalSheet({ zone = null }) { Text(if (z == Zone.Grave) "Cementerio" else "Exilio", fontSize = 22.sp, fontWeight = FontWeight.Black); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { l.forEach { c -> Pic(c, 76, Modifier.clickable { zone = null; open = c.id }) } } } }
     if (search) ModalSheet({ search = false }) {
         var q by remember { mutableStateOf("") }; var toField by remember { mutableStateOf(false) }
-        Text("Buscar en el mazo", fontSize = 22.sp, fontWeight = FontWeight.Black); OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Nombre de la carta") }, singleLine = true)
+        Text("Buscar en el mazo", fontSize = 22.sp, fontWeight = FontWeight.Black); OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Nombre de la carta") }, singleLine = true, keyboardOptions = DoneKey)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("A la mano", !toField) { toField = false }; Pill("A la mesa", toField) { toField = true } }; Status("Después se baraja el mazo. Las tierras que pones en la mesa entran giradas; si no, enderézalas.")
         s.lib.groupBy { it.k }.values.filter { keyOf(q) in it[0].k }.sortedWith(compareBy({ !isLand(it[0], info) }, { it[0].n })).take(60).forEach { g -> Text(g[0].n + if (g.size > 1) " ×${g.size}" else "", Modifier.fillMaxWidth().clickable { search = false; m.act { it.move(g[0].id, if (toField) Zone.Field else Zone.Hand, info, m.rnd) } }.padding(vertical = 9.dp), fontWeight = FontWeight.SemiBold) }
     }

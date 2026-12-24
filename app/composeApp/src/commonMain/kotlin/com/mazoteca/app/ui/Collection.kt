@@ -65,7 +65,7 @@ fun CollectionScreen(app: AppState, nav: Nav) {
                     Secondary("Importar") { nav.go(Route.Import) }
                     if (x.own.isNotEmpty()) Secondary(if (picking) "Listo" else "Seleccionar", color = if (picking) Ink.acc else Ink.ink) { mode(!picking) }
                 }
-                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("Buscar carta o edición") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+                OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("Buscar carta o edición") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, keyboardOptions = DoneKey)
                 LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Pill("Todas", flt == "all") { flt = "all" } }
                     item { Pill("Libres", flt == "free") { flt = "free" } }

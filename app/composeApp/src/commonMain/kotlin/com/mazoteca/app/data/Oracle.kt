@@ -76,6 +76,19 @@ fun infoOf(c: SfCard): Info {
 }
 @Serializable data class SbResult(val bracketTag: String? = null, val combos: List<SbCombo> = emptyList())
 
+/** Una colección con sus decks de Commander y especiales, por ejemplo Marvel con todo lo suyo. */
+data class Universe(val root: String, val name: String, val date: String, val codes: List<String>)
+private val NOSET = setOf("token", "memorabilia", "minigame", "promo", "box", "vanguard", "treasure_chest", "alchemy")
+
+/** Agrupa las ediciones donde salió una carta por su colección principal, de la más vieja a la más nueva. Igual que uniOf() de la web. */
+fun universesOf(all: List<SfSet>, printed: List<String>): List<Universe> {
+    val by = all.associateBy { it.code }
+    fun root(c0: String): String { var c = c0; val seen = HashSet<String>(); while (seen.add(c)) { val p = by[c]?.parent_set_code ?: break; if (p !in by) break; c = p }; return c }
+    return printed.map { root(it) }.distinct().filter { it in by && it != "plst" }
+        .map { r -> Universe(r, by[r]!!.name, by[r]!!.released_at ?: "", all.filter { root(it.code) == r && !it.digital && it.set_type !in NOSET }.map { it.code }) }
+        .filter { it.codes.isNotEmpty() }.sortedBy { it.date }
+}
+
 const val WEB = "https://magicmike2016.github.io/Mana-Mapplers/"
 
 /** Datos de cartas (Scryfall), decks de torneo (servidor propio), mazos oficiales y combos (Commander Spellbook). */
@@ -95,6 +108,8 @@ class Oracle(private val http: HttpClient, private val sf: Scryfall) {
         var done = 0
         for (b in need.chunked(75)) {
             val got = try { sf.collection(b.map { buildJsonObject { put("name", it.split(" // ")[0]) } }) } catch (e: ScryfallError) { if (b.all { keyOf(it) in info }) continue else throw e }
+            // una respuesta vacía no quiere decir que las cartas no existan
+            if (got.data.isEmpty() && got.not_found.isEmpty()) { done += b.size; continue }
             val m = HashMap<String, Info>()
             for (c in got.data) m[keyOf(c.name)] = infoOf(c)
             for (n in b) if (keyOf(n) !in m) m[keyOf(n)] = Info(n, miss = true, t = nowMs() - 29 * 86_400_000L)
@@ -121,6 +136,16 @@ class Oracle(private val http: HttpClient, private val sf: Scryfall) {
         val l = try { sf.search("id<=$id f:commander -t:basic game:paper", "&order=edhrec&unique=cards") } catch (e: ScryfallError) { null } ?: return emptyList()
         keep(l.data.map { keyOf(it.name) to infoOf(it) }.filter { it.first !in info }.toMap())
         return l.data.map { keyOf(it.name) }.also { pop[id] = it }
+    }
+
+    /** Colecciones donde salió un comandante. */
+    suspend fun universes(name: String): List<Universe> { val all = sf.sets(); val l = ArrayList<String>(); sf.prints(name) { p -> l += p.map { it.set } }; return universesOf(all, l) }
+
+    /** Cartas de una colección que caben en esos colores, de la más jugada a la menos. */
+    suspend fun pool(u: Universe, ci: String): List<String> {
+        val l = sf.searchAll("(${u.codes.joinToString(" or ") { "e:$it" }}) id<=${ci.lowercase().ifEmpty { "c" }} f:commander -t:basic game:paper", "&order=edhrec&unique=cards", 8)
+        keep(l.map { keyOf(it.name) to infoOf(it) }.filter { (k, _) -> info[k].let { it == null || it.miss } }.toMap())
+        return l.map { keyOf(it.name) }.distinct()
     }
 
     /** Mazos oficiales: se bajan de la web una vez y se renuevan cada semana. */

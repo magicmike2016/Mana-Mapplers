@@ -6,7 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -28,7 +30,7 @@ private data class Found(val k: String, val n: String, val img: String?, val sc:
 @Composable
 fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
     val d = app.store.decks[id] ?: run { LaunchedEffect(Unit) { nav.back() }; return }
-    val x = app.x
+    val x = app.x; val focus = LocalFocusManager.current
     var q by rememberSaveable { mutableStateOf("") }
     var mine by rememberSaveable { mutableStateOf(x.own.isNotEmpty()) }
     var onlyFree by rememberSaveable { mutableStateOf(false) }
@@ -57,10 +59,10 @@ fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
     val side = if (d.fmt == "Commander") "Posibles cartas" else "Sideboard"
 
     Column(Modifier.fillMaxSize()) {
-        Bar("Agregar a ${d.name}", nav.back) { TextButton(onClick = nav.back) { Text("Listo", color = Ink.acc, fontWeight = FontWeight.Bold) } }
+        Bar("Agregar a ${d.name}", nav.back) { TextButton(onClick = { focus.clearFocus(); nav.back() }) { Text("Listo", color = Ink.acc, fontWeight = FontWeight.Bold) } }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), placeholder = { Text("Buscar carta por nombre") }, singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
+                trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, "Borrar búsqueda") } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Mi colección", mine) { mine = true }; Pill("Todas las cartas", !mine) { mine = false }; if (mine) Pill("Solo libres", onlyFree) { onlyFree = !onlyFree } }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Status("Van a:", Ink.mut); Pill("Deck", sec == "") { sec = "" }; Pill(side, sec == "S") { sec = "S" }; if (d.fmt == "Commander") Pill("Comandante", sec == "C") { sec = "C" }
@@ -87,11 +89,11 @@ fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
                         if (elsewhere > 0) Status("Ya está en otra sección de este deck")
                     }
                     if (inSec > 0) {
-                        IconButton(onClick = { app.change("${r.n}: quitada de ${d.name}.") { it.takeFromDeck(id, r.n, 1, sec) } }) { Icon(Icons.Default.Remove, "Quitar ${r.n}") }
+                        IconButton(onClick = { focus.clearFocus(); app.change("${r.n}: quitada de ${d.name}.") { it.takeFromDeck(id, r.n, 1, sec) } }) { Icon(Icons.Default.Remove, "Quitar ${r.n}") }
                         Text("$inSec", fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = {
-                        r.sc?.let { app.remember(it) }
+                        focus.clearFocus(); r.sc?.let { app.remember(it) }
                         app.change("${r.n}: agregada a ${d.name}.") { s -> if (sec == "C") s.setCommander(id, r.n) else s.addToDeck(id, r.n, 1, sec) }
                     }) { Icon(Icons.Default.AddCircle, "Agregar ${r.n}", tint = Ink.acc) }
                 }

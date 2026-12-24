@@ -62,12 +62,12 @@ class AccountTest {
         tab("Más"); wait { has("Guardado en tu Google Drive") }; shot("a3-mas-google")
         // un deck nuevo vacío, y cartas por buscador: se suben solas
         tab("Decks"); onNodeWithText("+ Deck").performClick(); onNodeWithText("Nombre").performTextInput("Prueba"); onNodeWithText("Guardar").performScrollTo().performClick(); waitForIdle(); shot("b1-deck-vacio")
-        onNodeWithText("+ Agregar cartas").performClick(); shot("b2-agregar-mias")
+        onNodeWithText("Añade cartas").performClick(); shot("b2-agregar-mias")
         onNodeWithContentDescription("Agregar Sol Ring").performClick(); waitForIdle(); onNodeWithContentDescription("Agregar Sol Ring").performClick(); onNodeWithContentDescription("Quitar Sol Ring").performClick()
         onNodeWithText("Todas las cartas").performClick(); onNode(hasSetTextAction()).performTextInput("Counter")
         wait { onAllNodesWithContentDescription("Agregar Counterspell").fetchSemanticsNodes().isNotEmpty() }; onNodeWithContentDescription("Agregar Counterspell").performClick(); shot("b3-agregar-todas")
-        onNodeWithText("Listo").performClick(); waitForIdle(); onNodeWithText("Instantáneos · 1").assertExists(); onNodeWithText("Quitar o mover").performClick(); shot("b4-editar")
-        onNodeWithText("Elegir comandante").performClick(); onNodeWithText("Counterspell").performClick(); waitForIdle(); onNodeWithContentDescription("Regresar").performClick(); waitForIdle(); onNodeWithText("Comandante · 1").assertExists()
+        onNodeWithText("Listo").performClick(); waitForIdle(); onNodeWithText("Instantáneos").assertExists(); onNodeWithText("Seleccionar").performClick(); shot("b4-editar")
+        onNodeWithText("Elegir comandante").performClick(); onNodeWithText("Counterspell").performClick(); waitForIdle(); onNodeWithContentDescription("Regresar").performClick(); waitForIdle(); onNodeWithText("Comandante").assertExists()
         wait { dr.writes >= 2 && drive().decks.values.singleOrNull()?.cards?.map { it.n + it.q + it.s }?.sorted() == listOf("Counterspell1C", "Sol Ring1") }
     }
 

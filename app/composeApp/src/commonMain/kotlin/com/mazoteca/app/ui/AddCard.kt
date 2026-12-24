@@ -91,7 +91,7 @@ fun AddCardScreen(app: AppState, nav: Nav, r: Route.AddCard) {
                 Column(Modifier.fillMaxWidth().border(1.dp, Ink.chip, RoundedCornerShape(12.dp)).padding(12.dp)) {
                     Text(p.set_name, fontWeight = FontWeight.Bold); Status("${p.set.uppercase()} · #${p.collector_number}${p.released_at?.let { " · " + it.take(4) } ?: ""}")
                 }
-                if (ps.size > 8) OutlinedTextField(flt, { flt = it }, Modifier.fillMaxWidth(), label = { Text("Buscar edición (${list.size} de ${ps.size})") }, placeholder = { Text("Nombre, código, número o año") }, singleLine = true)
+                if (ps.size > 8) OutlinedTextField(flt, { flt = it }, Modifier.fillMaxWidth(), label = { Text("Buscar edición (${list.size} de ${ps.size})") }, placeholder = { Text("Nombre, código, número o año") }, singleLine = true, keyboardOptions = DoneKey)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(list, key = { it.index }) { (ix, c) ->
                         Column(Modifier.width(92.dp).clickable { i = ix; val f = c.finishes.ifEmpty { listOf("nonfoil") }; if (finish !in f) finish = f[0] }

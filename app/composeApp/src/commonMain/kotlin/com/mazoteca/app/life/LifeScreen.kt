@@ -196,7 +196,7 @@ fun PlayerPanel(p: Player, death: String?, rot: Int, onLife: (Int) -> Unit, onCo
 @Composable
 fun ModalSheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Color(0xFF0F1F25)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.hidesKeyboard().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
@@ -268,12 +268,12 @@ fun PlayerEditor(app: AppState, p: Player, onClose: () -> Unit, onSave: (Player)
         scope.launch { val c = runCatching { app.sf.named(n) }.getOrNull(); art = c?.img("art"); artist = c?.artist; if (c != null) pick = c.name; busy = false } }
     ModalSheet(onClose) {
         Text("Jugador", fontSize = 22.sp, fontWeight = FontWeight.Black)
-        OutlinedTextField(name, { name = it.take(20) }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true)
+        OutlinedTextField(name, { name = it.take(20) }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true, keyboardOptions = DoneKey)
         Text("Color", fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { PLAYER_COLORS.forEachIndexed { i, c -> Box(Modifier.size(36.dp).clip(CircleShape).background(Color(c)).clickable { color = i }.then(if (color == i) Modifier.padding(4.dp).clip(CircleShape).background(Color.White.copy(.35f)) else Modifier)) } }
         Text("Comandante de fondo", fontWeight = FontWeight.Bold)
         if (mine.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(mine) { m -> Pill(m, pick == m) { choose(m) } } }
-        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Buscar otro comandante (en inglés)") }, singleLine = true)
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Buscar otro comandante (en inglés)") }, singleLine = true, keyboardOptions = DoneKey)
         sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { choose(s) }.padding(vertical = 8.dp), fontWeight = FontWeight.SemiBold) }
         if (busy) Status("Buscando la ilustración…")
         if (art != null) Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp))) { AsyncImage(art, pick, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

@@ -31,7 +31,7 @@ data class CardRef(val key: String, val group: String? = null, val pr: String? =
 
 /** Pantallas que se abren encima de las pestañas. */
 sealed interface Route {
-    data class DeckView(val id: String, val build: Boolean = false) : Route { var asked = false }
+    data class DeckView(val id: String, val build: Boolean = false) : Route { var asked = false; var analysis: AnalysisModel? = null }
     data class DeckEdit(val id: String?) : Route
     /** [list] son las cartas de la pantalla de donde vienes, para pasar a la siguiente deslizando. */
     data class CardView(val key: String, val group: String? = null, val fromDeck: String? = null, val list: kotlin.collections.List<CardRef> = emptyList(), val start: Int = 0) : Route {
@@ -45,8 +45,8 @@ sealed interface Route {
     data class DeckAdd(val id: String) : Route
     data class CommanderPick(val id: String) : Route
     data class DeckIdeas(val id: String) : Route { var model: IdeasModel? = null }
-    /** Análisis de un deck tuyo o de una lista que aún no guardas. */
-    data class Analysis(val id: String?, val p: Proposal? = null) : Route { var model: AnalysisModel? = null }
+    /** Análisis de una lista que aún no guardas; el de tus decks es una pestaña del deck. */
+    data class Analysis(val p: Proposal) : Route { var model: AnalysisModel? = null }
     data class View(val p: Proposal) : Route
     data object Ideas : Route
     data object SimPick : Route
@@ -81,7 +81,7 @@ fun App() {
     PlatformBack(enabled = stack.isNotEmpty() || (tab != Tab.Inicio && app.account != null)) { if (stack.isNotEmpty()) back() else { app.selecting = false; tab = Tab.Inicio } }
 
     MazoTheme {
-        if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding()) { WelcomeScreen(app) } }; return@MazoTheme }
+        if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().hidesKeyboard()) { WelcomeScreen(app) } }; return@MazoTheme }
         ConflictDialog(app)
         val top = stack.lastOrNull()
         Scaffold(
@@ -99,7 +99,7 @@ fun App() {
             },
             snackbarHost = { ToastHost(app) },
         ) { pad ->
-            Box(Modifier.fillMaxSize().padding(if (tab == Tab.Vidas && top == null) PaddingValues(0.dp) else pad)) {
+            Box(Modifier.fillMaxSize().padding(if (tab == Tab.Vidas && top == null) PaddingValues(0.dp) else pad).hidesKeyboard()) {
                 holder.SaveableStateProvider(if (top == null) "t$tab" else "r" + ids.last()) { when (top) {
                     null -> when (tab) {
                         Tab.Inicio -> HomeScreen(app, nav)

@@ -8,11 +8,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
 import com.mazoteca.app.data.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -27,7 +42,7 @@ fun Bar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -
 }
 
 @Composable
-fun Status(text: String, color: Color = Ink.mut) = Text(text, color = color, fontSize = 13.sp)
+fun Status(text: String, color: Color = Ink.mut, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 13.sp)
 
 fun deckColor(d: Deck) = Color(DECK_COLORS[d.col.coerceIn(0, DECK_COLORS.lastIndex)])
 
@@ -72,4 +87,45 @@ fun DeckPicker(app: AppState, title: String, except: String?, onClose: () -> Uni
         if (d.fmt == "Commander") TextButton(onClick = { onPick(d.id, "S") }) { Text("A posibles") }
         Button(onClick = { onPick(d.id, "") }) { Text("Al deck") }
     } }
+}
+
+/** Tocar un espacio vacío o deslizar la pantalla cierra el teclado (en iPhone no hay otro modo de quitarlo). */
+@Composable
+fun Modifier.hidesKeyboard(): Modifier {
+    val focus = LocalFocusManager.current
+    return pointerInput(focus) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); var moved = false
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: break
+                val d = c.position - down.position
+                if (!moved && d.getDistance() > viewConfiguration.touchSlop) {
+                    moved = true
+                    // mantener presionado y arrastrar es mover el cursor del texto: ahí no se cierra
+                    if (kotlin.math.abs(d.y) > kotlin.math.abs(d.x) && c.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) focus.clearFocus()
+                }
+                if (!c.pressed) { if (!moved && !down.isConsumed && !c.isConsumed) focus.clearFocus(); break }
+            }
+        }
+    }
+}
+/** Teclado con botón para cerrarlo. */
+val DoneKey = KeyboardOptions(imeAction = ImeAction.Done)
+
+val PIPS = mapOf('W' to Color(0xFFF4E7B8), 'U' to Color(0xFF7DB7E8), 'B' to Color(0xFFA99AA6), 'R' to Color(0xFFF08C6E), 'G' to Color(0xFF7CC995), 'C' to Color(0xFFB9C3C6))
+
+/** Costo de maná en discos de color con su letra. Las cartas de dos caras muestran la primera. */
+@Composable
+fun Pips(mc: String, modifier: Modifier = Modifier, label: String = "Costo", size: Int = 18) {
+    val l = remember(mc) { Regex("\\{([^}]+)\\}").findAll(mc.split("//")[0]).map { it.groupValues[1].uppercase() }.toList() }
+    if (l.isEmpty()) return
+    val said = l.joinToString { s -> if (s.length == 1) COLOR_NAMES[s[0]] ?: s else s }
+    Row(modifier.clearAndSetSemantics { contentDescription = "$label: $said" }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        l.forEach { s ->
+            val cs = s.mapNotNull { PIPS[it] }
+            Box(Modifier.size(size.dp).clip(CircleShape).background(if (cs.size > 1) Brush.linearGradient(0f to cs[0], .5f to cs[0], .5f to cs[1], 1f to cs[1]) else SolidColor(cs.firstOrNull() ?: Color(0xFFD5DCDE))), contentAlignment = Alignment.Center) {
+                Text(s.replace("/", ""), color = Color(0xFF14232A), fontSize = (if (s.length > 1) size * .42f else size * .62f).sp, lineHeight = size.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            }
+        }
+    }
 }
