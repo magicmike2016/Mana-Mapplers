@@ -41,6 +41,9 @@ import kotlinx.serialization.json.*
 }
 @Serializable data class SfList(val data: List<SfCard> = emptyList(), val has_more: Boolean = false, val next_page: String? = null, val not_found: List<JsonObject> = emptyList())
 
+/** Sin acentos: Android (OkHttp) rechaza la petición completa si un encabezado los trae. */
+private const val SF_AGENT = "Mazoteca/0.5 (+https://github.com/magicmike2016/Mana-Mapplers)"
+
 class ScryfallError(msg: String) : Exception(msg)
 
 /** Scryfall: una sola fila de peticiones, con pausa entre ellas y reintentos si está saturado. */
@@ -75,7 +78,7 @@ class Scryfall(private val http: HttpClient) {
         }
         throw err
     }
-    private fun HttpRequestBuilder.hdr() { header(HttpHeaders.Accept, "application/json"); header(HttpHeaders.UserAgent, "Mazoteca/0.1 (app de colección)") }
+    private fun HttpRequestBuilder.hdr() { header(HttpHeaders.Accept, "application/json"); header(HttpHeaders.UserAgent, SF_AGENT) }
 
     private suspend fun list(url: String): SfList? = call(url, true)?.let { json.decodeFromString(SfList.serializer(), it.bodyAsText()) }
 
