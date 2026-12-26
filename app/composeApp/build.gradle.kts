@@ -43,7 +43,6 @@ kotlin {
             implementation(libs.camera.camera2)
             implementation(libs.camera.lifecycle)
             implementation(libs.camera.view)
-            implementation(libs.camera.mlkit)
             implementation(libs.mlkit.text)
             implementation(libs.google.auth)
             implementation(libs.ktor.okhttp)
@@ -81,8 +80,8 @@ android {
         applicationId = "com.mazoteca.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.7.1"
+        versionCode = 10
+        versionName = "0.8.0"
         // Teléfonos reales; deja fuera emuladores viejos para que el APK pese menos
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -9,18 +9,22 @@ data class OcrLine(val text: String, val x: Float, val y: Float, val w: Float, v
 data class Guide(val l: Float, val t: Float, val r: Float, val b: Float)
 
 /** Lo que se alcanzó a leer de una carta. */
-data class Reading(val name: String? = null, val set: String? = null, val num: String? = null, val lang: String? = null, val foil: Boolean = false) {
+data class Reading(val name: String? = null, val set: String? = null, val num: String? = null, val lang: String? = null, val foil: Boolean = false,
+    /** Nombre oficial, si coincide con una carta que existe; [score] es qué tanto se parece. */
+    val card: String? = null, val score: Double = 0.0, val bottom: List<String> = emptyList()) {
     val print: String? get() = if (set != null && num != null) "$set/$num" else null
 }
 
 private val LANG_CODES = mapOf("EN" to "en", "ES" to "es", "SP" to "es", "FR" to "fr", "DE" to "de", "GE" to "de", "IT" to "it", "PT" to "pt", "JP" to "ja", "JA" to "ja", "KO" to "ko", "KR" to "ko", "RU" to "ru", "CS" to "zhs", "CT" to "zht")
-private val SET_LANG = Regex("(?<![A-Z0-9])([A-Z0-9]{3,5})\\s*([^A-Z0-9\\s]{0,2})\\s*(EN|ES|SP|FR|DE|GE|IT|PT|JP|JA|KO|KR|RU|CS|CT)(?![A-Z0-9])")
-private val NUM_SLASH = Regex("(?<![A-Z0-9])([0-9OISB]{1,4})\\s*/\\s*[0-9OISB]{2,4}(?![0-9])")
-private val NUM_RARITY = Regex("(?<![A-Z0-9])[CURMLTSP]\\s+([0-9OISB]{3,4})(?![A-Z0-9])")
-private val NUM_ALONE = Regex("^\\s*([0-9]{3,4})(?:\\s+[CURMLTSP])?\\s*$")
+internal val SET_LANG = Regex("(?<![A-Z0-9])([A-Z0-9]{3,5})\\s*([^A-Z0-9\\s]{0,2})\\s*(EN|ES|SP|FR|DE|GE|IT|PT|JP|JA|KO|KR|RU|CS|CT)(?![A-Z0-9])")
+internal val NUM_SLASH = Regex("(?<![A-Z0-9])([0-9OISB]{1,4})\\s*/\\s*[0-9OISB]{2,4}(?![0-9])")
+internal val NUM_RARITY = Regex("(?<![A-Z0-9])[CURMLTSP]\\s+([0-9OISB]{3,4})(?![A-Z0-9])")
+internal val NUM_ALONE = Regex("^\\s*([0-9]{3,4})(?:\\s+[CURMLTSP])?\\s*$")
+private val STAR = setOf('★', '☆', '*', '✩', '✶', '⭑')
 private val LEGAL = Regex("(TM|™|©|\\(C\\)|&)?\\s*(TM|™|©|\\(C\\)|&)*\\s*(19|20)[0-9]{2}\\s*WIZARDS.*|(™|©).*$|WIZARDS OF.*$")
 
-private fun digits(s: String) = s.map { when (it) { 'O' -> '0'; 'I' -> '1'; 'S' -> '5'; 'B' -> '8'; else -> it } }.joinToString("").trimStart('0')
+internal fun stripLegal(t: String) = t.replace(LEGAL, " ")
+internal fun digits(s: String) = s.map { when (it) { 'O' -> '0'; 'I' -> '1'; 'S' -> '5'; 'B' -> '8'; else -> it } }.joinToString("").trimStart('0')
 
 /** La cámara confunde 0 con O, 1 con I, 5 con S, 8 con B…; se busca un código de edición que sí exista. */
 fun fixSet(code: String, sets: Set<String>): String? {
@@ -35,22 +39,31 @@ fun fixSet(code: String, sets: Set<String>): String? {
     return null
 }
 
-fun readCard(lines: List<OcrLine>, g: Guide, sets: Set<String>): Reading {
+fun readCard(lines: List<OcrLine>, g: Guide, sets: Set<String>, names: NameIndex? = null): Reading {
     val w = g.r - g.l; val h = g.b - g.t
-    val inside = lines.map { it to ((it.y + it.h / 2 - g.t) / h) }.filter { (l, ry) -> val cx = (l.x + l.w / 2 - g.l) / w; cx in -.05f..1.05f && ry in -.04f..1.06f }
+    val inside = lines.map { it to ((it.y + it.h / 2 - g.t) / h) }.filter { (l, ry) -> val cx = (l.x + l.w / 2 - g.l) / w; cx in -.08f..1.08f && ry in -.08f..1.08f }
     // Nombre: el renglón más alto, sin el costo de maná
-    val name = inside.filter { it.second < .17f }.sortedBy { it.second }.map { it.first.text.trim() }
-        .map { it.replace(Regex("[^\\p{L}'’\\-, /]+.*$"), "").trim(' ', ',', '-', '/') }.firstOrNull { t -> t.count { it.isLetter() } >= 3 }
+    fun clean(t: String) = t.trim().replace(Regex("[^\\p{L}'’\\-, /]+.*$"), "").trim(' ', ',', '-', '/')
+    val top = inside.filter { it.second < .19f }.sortedBy { it.second }.map { it.first }
+    val name = top.map { clean(it.text) }.firstOrNull { t -> t.count { it.isLetter() } >= 3 }
+    var hit: NameHit? = null; var from = 0f
+    if (names != null) {
+        // a veces el nombre sale partido en dos pedazos del mismo renglón
+        val joined = top.map { a -> top.filter { b -> kotlin.math.abs((b.y + b.h / 2) - (a.y + a.h / 2)) < a.h * .6f }.sortedBy { it.x }.joinToString(" ") { it.text } }
+        for (t in (top.map { it.text } + joined).distinct()) for (c in listOf(clean(t), t).distinct()) names.find(c)?.let { if (it.score > (hit?.score ?: 0.0)) hit = it }
+        // carta chueca o fuera del marco: cualquier renglón que sea casi idéntico al nombre de una carta
+        if (hit == null) for (l in lines.sortedBy { it.y }) { val t = clean(l.text); if (t.length >= 6) { val f = names.find(t, .9) ?: continue; hit = f; from = l.y; break } }
+    }
+    val low = if (from > 0) lines.filter { it.y > from }.sortedBy { it.y }.takeLast(5).map { it.text } else inside.filter { it.second > .84f }.sortedBy { it.second }.map { it.first.text }
     var set: String? = null; var num: String? = null; var lang: String? = null; var foil = false
-    val bottom = inside.filter { it.second > .84f }.sortedBy { it.second }.map { it.first.text.uppercase().replace(LEGAL, " ") }
-    for (t in bottom) {
+    for (t in low.map { stripLegal(it.uppercase()) }) {
         if (set == null) for (m in SET_LANG.findAll(t)) {
             val s = fixSet(m.groupValues[1], sets) ?: continue
-            set = s; lang = LANG_CODES[m.groupValues[3]]; foil = '★' in m.groupValues[2]; break
+            set = s; lang = LANG_CODES[m.groupValues[3]]; foil = m.groupValues[2].any { it in STAR }; break
         }
         if (num == null) (NUM_SLASH.find(t) ?: NUM_RARITY.find(t) ?: NUM_ALONE.find(t))?.let { num = digits(it.groupValues[1]).ifEmpty { null } }
     }
-    return Reading(name, set, num, lang, foil)
+    return Reading(name, set, num, lang, foil, hit?.name, hit?.score ?: 0.0, low)
 }
 
 /** Junta varias lecturas seguidas para no confiar en una sola imagen movida. */

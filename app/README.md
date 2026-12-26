@@ -2,17 +2,19 @@
 
 Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
 
-## Qué trae esta versión (0.7)
+## Qué trae esta versión (0.8)
 
 - **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
 - **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
 - **Agregar carta**: buscador con sugerencias, todas las ediciones con imagen, código y número, acabado, idioma, estado y cantidad.
 - **Decks**: portada con el comandante, valor y lo que falta comprar, armar, desarmar, meter libres, editar, exportar `.txt` y `.csv`, eliminar.
-- **Escáner con la cámara**: lee el código y número de la carta (o su nombre) en el teléfono, con ML Kit en Android y Vision en iPhone. Guarda en la colección, en un deck o en posibles cartas. Modo seguido para escanear muchas.
+- **Escáner con la cámara**: lee el código y número de la carta (o su nombre) en el teléfono, con ML Kit en Android y Vision en iPhone.
 - **Agregar al deck**: buscador en tu colección o en todas las cartas, con − y +; quitar, mover a posibles cartas o hacer comandante desde el deck.
 - **Commander**: aviso de reglas, elegir comandante, análisis (bracket, combos, curva, cambios sugeridos), ideas para completar, arma tu mazo por bracket, top de torneos y decks oficiales.
 - **Colección**: vista por colección, álbum de cada set, selección múltiple, corregir nombres e importar CSV de ManaBox, Moxfield o Archidekt.
 - **Compartir decks por enlace**, compatible con la web.
+- **Escáner rápido**: reconoce el nombre en el teléfono, deduce la edición con varias pistas y junta las cartas en una lista para guardarlas en la colección, en un deck o en ambos.
+- **Colecciones plegables** y **tokens por jugador** en el contador de vidas.
 - **Ya las tengo**: agrega a tu colección las cartas de un deck que no estaban registradas, de una en una o juntas.
 - **Vista del deck** con tres pestañas (Cartas, Análisis, Información), arte, costo, precio, − y + en cada carta, y orden por tipo, nombre, costo o precio.
 - **Arma tu mazo con una sola colección**, para Universes Beyond.

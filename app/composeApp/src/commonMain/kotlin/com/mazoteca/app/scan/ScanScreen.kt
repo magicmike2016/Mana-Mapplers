@@ -28,112 +28,61 @@ import com.mazoteca.app.life.KeepScreenOn
 import com.mazoteca.app.life.ModalSheet
 import com.mazoteca.app.ui.*
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 
-/** A dónde van las cartas escaneadas. Sin deck: a la colección. */
-@Serializable
-data class ScanDest(val deck: String? = null, val sec: String = "", val also: Boolean = false)
+private const val WEEK = 7 * 86_400_000L
+private fun old(f: String) = (Files.read(f)?.toLongOrNull() ?: 0) < nowMs() - WEEK
+/** Se arma una vez y queda en memoria mientras la app esté abierta. */
+private var nameIndex: NameIndex? = null
 
-/** Una carta ya guardada en esta sesión, para poder quitarla. */
-data class Scanned(val name: String, val label: String, val img: String?, val card: Card?, val deck: String?, val sec: String, val q: Int)
-
-fun Store.saveScan(c: Card, d: ScanDest): Store {
-    var s = this
-    if (d.deck == null || d.also) s = s.addCard(c)
-    if (d.deck != null) s = s.addToDeck(d.deck, c.n, c.q, d.sec)
-    return s
-}
-
-fun Store.undoScan(e: Scanned): Store {
-    var s = this
-    if (e.deck != null) s = s.takeFromDeck(e.deck, e.name, e.q, e.sec)
-    if (e.card != null) { val id = cardId(e.card); s.cards[id]?.let { s = s.setQty(id, it.q - e.q) } }
-    return s
-}
-
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
-    val scope = rememberCoroutineScope()
-    var dest by remember { mutableStateOf(if (deckId != null) ScanDest(deckId) else Files.read("escaner.json")?.let { runCatching { json.decodeFromString(ScanDest.serializer(), it) }.getOrNull() }?.takeIf { it.deck == null || it.deck in app.store.decks } ?: ScanDest()) }
-    var picking by remember { mutableStateOf(false) }
-    var auto by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); val buzz = LocalHapticFeedback.current
+    val tray = remember { Tray() }
     var torch by remember { mutableStateOf(false) }
     var cam by remember { mutableStateOf(CamState.Asking) }
     var sets by remember { mutableStateOf(Files.read("ediciones.txt")?.split(',')?.toSet() ?: emptySet()) }
-    var hit by remember { mutableStateOf<Hit?>(null) }
-    var prints by remember { mutableStateOf<List<SfCard>?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var names by remember { mutableStateOf(nameIndex) }
     var msg by remember { mutableStateOf<String?>(null) }
-    var finish by remember { mutableStateOf("nonfoil") }
-    var keepFinish by remember { mutableStateOf("nonfoil") }
-    var lang by remember { mutableStateOf("en") }
-    var cond by remember { mutableStateOf("NM") }
-    var qty by remember { mutableStateOf(1) }
-    var langOpen by remember { mutableStateOf(false) }
-    val log = remember { mutableStateListOf<Scanned>() }
-    // Lectura: no va en estado de Compose porque cambia varias veces por segundo
-    val votes = remember { Votes() }
-    val mem = remember { object { var done: String? = null; var blank = 0; var wait = 0L } }
+    var foil by remember { mutableStateOf(false) }
+    var last by remember { mutableStateOf<ScanItem?>(null) }
+    var doubt by remember { mutableStateOf<Doubt?>(null) }
+    var list by remember { mutableStateOf(false) }
+    var edit by remember { mutableStateOf<Int?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val known = remember { mutableStateMapOf<String, List<SfCard>>() }
     KeepScreenOn()
     LaunchedEffect(Unit) {
-        if (sets.isEmpty() || (Files.read("ediciones-t.txt")?.toLongOrNull() ?: 0) < nowMs() - 7 * 86_400_000L)
-            runCatching { app.sf.setCodes() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { sets = it.toSet(); Files.write("ediciones.txt", it.joinToString(",")); Files.write("ediciones-t.txt", nowMs().toString()) }
+        if (names == null) Files.read("nombres.txt")?.let { t -> withContext(Dispatchers.Default) { NameIndex(t.split('\n')) }.also { nameIndex = it; names = it } }
+        if (sets.isEmpty() || old("ediciones-t.txt")) runCatching { app.sf.setCodes() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { sets = it.toSet(); Files.write("ediciones.txt", it.joinToString(",")); Files.write("ediciones-t.txt", nowMs().toString()) }
+        if (names == null || old("nombres-t.txt")) runCatching { app.sf.cardNames() }.getOrNull()?.takeIf { it.size > 0 }?.let { l ->
+            withContext(Dispatchers.Default) { Files.write("nombres.txt", l.joinToString("\n")); Files.write("nombres-t.txt", nowMs().toString()); NameIndex(l) }.also { nameIndex = it; names = it } }
     }
-    fun setDest(d: ScanDest) { dest = d; if (deckId == null) Files.write("escaner.json", json.encodeToString(ScanDest.serializer(), d)) }
-    fun next() { hit = null; prints = null; qty = 1; votes.clear(); mem.blank = 0 }
-    fun loadPrints(h: Hit) { scope.launch { val l = mutableListOf<SfCard>(); runCatching { app.sf.prints(h.card.name) { l += it } }; if (hit?.card?.name == h.card.name) prints = l.ifEmpty { listOf(h.card) } } }
-    fun save(h: Hit) {
-        val sc = h.card
-        val c = Card(app.x.name[keyOf(sc.name)] ?: sc.name, sc.set.uppercase(), sc.set_name, sc.collector_number, if (finish == "nonfoil") "" else finish, qty, lang, cond)
-        app.remember(sc)
-        val d = dest
-        app.change(null) { it.saveScan(c, d) }
-        log.add(0, Scanned(c.n, "${c.s} #${c.c}" + if (c.f.isNotEmpty()) " · ${FINISH[c.f]}" else "", sc.img("small"), if (d.deck == null || d.also) c else null, d.deck, d.sec, c.q))
-        msg = "✓ ${c.n}. ¡La siguiente!"; keepFinish = finish; next()
-    }
-    fun onReading(r: Reading) {
-        if (hit != null || busy || picking) return
-        if (r.name == null && r.print == null) { if (++mem.blank > 6) mem.done = null; return }
-        mem.blank = 0
-        if (nowMs() < mem.wait) return
-        val v = votes.add(r) ?: return
-        // la misma carta no se vuelve a leer hasta que la quites
-        val key = v.name?.let { keyOf(it) } ?: v.print!!
-        if (mem.done != null && (key == mem.done || similar(key, mem.done!!) > .8)) { votes.clear(); return }
-        busy = true; msg = "Buscando ${v.name ?: v.print}…"
-        scope.launch {
-            try {
-                val h = findCard(app.sf, v)
-                if (h == null) { msg = "No la reconocí. Acércala, con buena luz y sin reflejos."; mem.wait = nowMs() + 1200 }
-                else {
-                    val fins = h.card.finishes.ifEmpty { listOf("nonfoil") }
-                    finish = if (h.foil && "foil" in fins) "foil" else if (keepFinish in fins) keepFinish else fins[0]
-                    lang = h.lang; mem.done = key; msg = null
-                    if (auto && h.sure) save(h) else { hit = h; prints = null; if (!h.sure) loadPrints(h) }
-                }
-            } catch (e: Exception) { msg = (e.message ?: "No se pudo buscar.") + " Para reconocer cartas se necesita internet."; mem.wait = nowMs() + 4000 }
-            votes.clear(); busy = false
-        }
-    }
-    val deck = dest.deck?.let { app.store.decks[it] }
-    val destName = if (deck == null) "Mi colección" else (if (dest.sec == "S") "Posibles cartas de " else "") + deck.name
+    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
+    val flow = remember { ScanFlow(scope, SfLookup(app.sf), ::nowMs, { h, ps -> if (ps.isNotEmpty()) known[h.card.name] = ps; add(h.card, h.lang, h.foil) }, { d -> known[d.name] = d.prints; doubt = d }, { msg = it }) }
+    val active = doubt == null && !list && !saving && edit == null
+    fun loadPrints(n: String) { if (known[n].isNullOrEmpty()) scope.launch { val l = ArrayList<SfCard>(); runCatching { app.sf.prints(n, true) { l += it } }; if (l.isNotEmpty()) known[n] = l } }
+    PlatformBack(enabled = list || doubt != null) { if (doubt != null) doubt = null else list = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Marco del tamaño de una carta, arriba para dejar lugar al panel
-            val cw = minOf(maxWidth * .84f, (maxHeight * .53f) * (63f / 88f)); val ch = cw * (88f / 63f); val top = maxHeight * .1f + 8.dp
+            val cw = minOf(maxWidth * .88f, (maxHeight * .6f) * (63f / 88f)); val ch = cw * (88f / 63f); val top = maxHeight * .1f + 8.dp
             val g = Guide(((maxWidth - cw) / 2 / maxWidth), top / maxHeight, ((maxWidth + cw) / 2 / maxWidth), (top + ch) / maxHeight)
-            CameraReader(Modifier.fillMaxSize(), torch, g, hit == null && !busy && !picking, { cam = it }, { readCard(it, g, sets) }) { onReading(it) }
+            CameraReader(Modifier.fillMaxSize(), torch, g, active, { flow.zones(g) }, { cam = it }, { readCard(it, g, sets, names) }) { if (active) flow.onReading(it) }
             if (cam == CamState.On) Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                drawRect(Color.Black.copy(alpha = .55f))
+                drawRect(Color.Black.copy(alpha = .45f))
                 val o = Offset(size.width * g.l, size.height * g.t); val s = Size(size.width * (g.r - g.l), size.height * (g.b - g.t)); val rad = CornerRadius(14.dp.toPx())
                 drawRoundRect(Color.Transparent, o, s, rad, blendMode = BlendMode.Clear)
-                drawRoundRect(if (busy) Ink.hot else Ink.acc, o, s, rad, style = Stroke(3.dp.toPx()))
+                drawRoundRect(if (msg != null) Ink.hot else Ink.acc, o, s, rad, style = Stroke(3.dp.toPx()))
             }
-            Column(Modifier.align(Alignment.TopCenter).offset(y = top + ch + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (cam == CamState.On && hit == null) Text(msg ?: "Pon la carta dentro del marco", maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(.6f)).padding(horizontal = 14.dp, vertical = 8.dp), color = Color.White, textAlign = TextAlign.Center)
-            }
+            if (cam == CamState.On && doubt == null && (msg != null || last == null)) Text(msg ?: "Pon la carta dentro del marco", maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = top + ch * .42f).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(.65f)).padding(horizontal = 14.dp, vertical = 8.dp))
         }
         when (cam) {
             CamState.Denied -> Notice("Para escanear, Mazoteca necesita la cámara.", "Las imágenes se leen en tu teléfono y no se guardan ni se envían.", "Abrir ajustes") { openAppSettings() }
@@ -142,81 +91,129 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = nav.back) { Icon(Icons.Default.Close, "Cerrar escáner", tint = Color.White) }
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(.55f)).clickable { picking = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Guardar en", color = Color.White.copy(.7f), fontSize = 11.sp); Text(destName, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Icon(Icons.Default.ArrowDropDown, "Cambiar destino", tint = Color.White)
-            }
+            Spacer(Modifier.weight(1f))
             IconButton(onClick = { torch = !torch }) { Icon(if (torch) Icons.Default.FlashOn else Icons.Default.FlashOff, if (torch) "Apagar luz" else "Encender luz", tint = if (torch) Ink.acc else Color.White) }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.bg).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(if (hit == null) 4.dp else 10.dp)) {
-            val h = hit
-            if (h == null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Modo seguido", fontWeight = FontWeight.Bold); if (log.isEmpty()) Status("Guarda sin preguntar cuando reconoce la edición.") }
-                    Switch(auto, { auto = it })
-                }
-                if (auto) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { Status("Voy a escanear:"); Pill("Normal", keepFinish == "nonfoil") { keepFinish = "nonfoil" }; Pill("Foil", keepFinish == "foil") { keepFinish = "foil" } }
-                if (log.isNotEmpty()) {
-                    Text(plural(log.sumOf { it.q }, "carta guardada", "cartas guardadas"), fontWeight = FontWeight.Bold)
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(log) { e ->
-                            Column(Modifier.width(62.dp)) {
-                                Box { CardPic(e.img, e.name, Modifier.fillMaxWidth())
-                                    Icon(Icons.Default.Close, "Quitar ${e.name}", Modifier.align(Alignment.TopEnd).size(26.dp).clip(CircleShape).background(Ink.danger).clickable { app.change(null) { it.undoScan(e) }; log.remove(e); msg = "${e.name}: quitada." }.padding(5.dp), tint = Color.White) }
-                                Text(e.label + if (e.q > 1) " ×${e.q}" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = Ink.mut)
-                            }
-                        }
-                    }
-                }
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CardPic(h.card.img("small"), h.card.name, Modifier.width(92.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(h.card.name, fontWeight = FontWeight.Black, fontSize = 19.sp)
-                        Status("${h.card.set_name} · ${h.card.set.uppercase()} #${h.card.collector_number}")
-                        val p = when (finish) { "foil" -> h.card.prices.usd_foil; "etched" -> h.card.prices.usd_etched; else -> h.card.prices.usd }?.toDoubleOrNull()
-                        app.mxn(p)?.let { Text(it, fontWeight = FontWeight.Bold) }
-                        if (!h.sure) Status("No alcancé a leer la edición: revisa cuál es.", Ink.hot)
-                        if (prints == null) TextButton(onClick = { loadPrints(h) }, contentPadding = PaddingValues(0.dp)) { Text("Es otra edición") }
-                    }
-                }
-                prints?.let { ps -> LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(ps) { c ->
-                    val on = c.set == h.card.set && c.collector_number == h.card.collector_number
-                    Column(Modifier.width(78.dp).then(if (on) Modifier.border(3.dp, Ink.acc, CardShape) else Modifier).clickable { hit = h.copy(card = c, sure = true); val f = c.finishes.ifEmpty { listOf("nonfoil") }; if (finish !in f) finish = f[0] }) { CardPic(c.img("small"), c.name, Modifier.fillMaxWidth()); Status("${c.set.uppercase()} #${c.collector_number}") }
-                } } }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    h.card.finishes.ifEmpty { listOf("nonfoil") }.forEach { f -> Pill(FINISH[f] ?: f, finish == f) { finish = f } }
-                    Box { AssistChip(onClick = { langOpen = true }, label = { Text(langName(lang)) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) }); DropdownMenu(langOpen, { langOpen = false }) { LANGS.forEach { (c, l) -> DropdownMenuItem({ Text(l) }, onClick = { lang = c; langOpen = false }) } } }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CONDS.forEach { (c, _) -> Pill(c, cond == c) { cond = c } } }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { qty = maxOf(1, qty - 1) }) { Icon(Icons.Default.Remove, "Una menos") }
-                    Text("$qty", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    IconButton(onClick = { qty = minOf(99, qty + 1) }) { Icon(Icons.Default.Add, "Una más") }
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { msg = null; next() }) { Text("No es") }
-                    Primary("Guardar") { save(h) }
-                }
+        val d = doubt
+        if (d != null) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.bg).hidesKeyboard().imePadding().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp)) { Text(d.name, fontWeight = FontWeight.Black, fontSize = 19.sp); Status("¿Cuál edición es? Toca la tuya.") }
+            Editions(app, d.prints, null) { add(it, d.lang, d.foil); doubt = null }
+            TextButton(onClick = { doubt = null; flow.again() }, Modifier.padding(horizontal = 8.dp)) { Text("No es esta carta") }
+        } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            last?.let { i -> val at = tray.items.indexOfFirst { it.same(i) }; val now = tray.items.getOrNull(at)
+                if (now != null) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.bg).clickable { edit = at; loadPrints(now.n) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CardPic(now.img, now.n, Modifier.width(46.dp)); Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(now.n, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Status("${now.sn} · ${now.s} #${now.c}"); app.mxn(now.price)?.let { Status(it, Ink.ink) } }
+                    if (now.fins.size > 1) Pill(if (now.f.isEmpty()) "Normal" else FINISH[now.f] ?: now.f, now.f.isNotEmpty()) { val n = flip(now); tray.change(at, n); last = n }
+                    Text("×${now.q}", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { val n = now.copy(q = now.q + 1); tray.change(at, n); last = n }) { Icon(Icons.Default.Add, "Una más de ${now.n}") }
+                } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.clip(CircleShape).background(Ink.bg).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { Pill("Normal", !foil) { foil = false }; Pill("Foil", foil) { foil = true } }
+                Spacer(Modifier.weight(1f))
+                if (tray.items.isNotEmpty()) Primary("Ver lista · ${tray.count}") { list = true }
+            }
+        }
+        if (list) TrayList(app, tray, { list = false }, { edit = it; loadPrints(tray.items[it].n) }) { saving = true }
+    }
+    edit?.let { at -> tray.items.getOrNull(at)?.let { i -> ItemSheet(app, i, known[i.n], { edit = null }) { n -> tray.change(at, n); if (last?.same(i) == true) last = n; edit = null } } ?: run { edit = null } }
+    if (saving) SaveSheet(app, tray, deckId, { saving = false }) { t -> tray.set(emptyList()); last = null; saving = false; list = false; msg = null; scope.launch { msg = t; kotlinx.coroutines.delay(2500); if (msg == t) msg = null } }
+}
+
+/** Pasa al siguiente acabado que exista de esa edición. */
+private fun flip(i: ScanItem): ScanItem { val l = i.fins; val n = l[(l.indexOf(i.f.ifEmpty { "nonfoil" }) + 1) % l.size]; return i.copy(f = if (n == "nonfoil") "" else n) }
+
+/** Ediciones en fila, con filtro por nombre, código, número o año. */
+@Composable
+private fun Editions(app: AppState, prints: List<SfCard>, on: ScanItem?, onPick: (SfCard) -> Unit) {
+    var q by remember { mutableStateOf("") }; val t = keyOf(q)
+    if (prints.size > 6) OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Filtrar ediciones") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, keyboardOptions = DoneKey)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+        items(prints.filter { t.isEmpty() || t in keyOf("${it.set_name} ${it.set} #${it.collector_number} ${it.released_at?.take(4)}") }) { c ->
+            val sel = on != null && on.s.equals(c.set, true) && on.c == c.collector_number
+            Column(Modifier.width(138.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Elegir") { onPick(c) }) {
+                CardPic(c.img("normal") ?: c.img("small"), c.name, Modifier.fillMaxWidth().then(if (sel) Modifier.border(3.dp, Ink.acc, CardShape) else Modifier))
+                Text(c.set_name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                Status("${c.set.uppercase()} #${c.collector_number}" + (c.released_at?.take(4)?.let { " · $it" } ?: "")); app.mxn((c.prices.usd ?: c.prices.usd_foil)?.toDoubleOrNull())?.let { Status(it) }
             }
         }
     }
-    if (picking) ModalSheet({ picking = false }) {
-        Text("¿Dónde guardo las cartas?", fontSize = 22.sp, fontWeight = FontWeight.Black)
-        Choice("Mi colección", null, dest.deck == null) { setDest(ScanDest()); picking = false }
-        if (app.x.decks.isNotEmpty()) {
-            Text("En un deck", fontWeight = FontWeight.Bold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Agregar también a mi colección"); Status("Actívalo si esas cartas todavía no están registradas.") }
-                Switch(dest.also, { setDest(dest.copy(also = it)) })
-            }
-            app.x.decks.forEach { d ->
-                Choice(d.name, d.fmt, dest.deck == d.id && dest.sec == "") { setDest(ScanDest(d.id, "", dest.also)); picking = false }
-                if (d.fmt == "Commander") Choice("Posibles cartas de ${d.name}", null, dest.deck == d.id && dest.sec == "S", 20) { setDest(ScanDest(d.id, "S", dest.also)); picking = false }
+}
+
+@Composable
+private fun TrayList(app: AppState, tray: Tray, close: () -> Unit, onEdit: (Int) -> Unit, onSave: () -> Unit) {
+    var ask by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(Ink.bg).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
+        Bar(plural(tray.count, "carta escaneada", "cartas escaneadas"), close)
+        val worth = tray.items.sumOf { (it.price ?: 0.0) * it.q }
+        if (worth > 0) app.mxn(worth)?.let { Status("Valen $it", modifier = Modifier.padding(horizontal = 16.dp)) }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp, 8.dp)) {
+            if (tray.items.isEmpty()) item { Text("La lista está vacía. Regresa y escanea tus cartas.", color = Ink.mut) }
+            itemsIndexed(tray.items) { at, i ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CardPic(i.img, i.n, Modifier.width(66.dp).clickable { onEdit(at) })
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(i.n, fontWeight = FontWeight.Bold); Status("${i.sn} · ${i.s} #${i.c}"); Status(listOfNotNull(langName(i.lang), i.cond, app.mxn(i.price)).joinToString(" · "))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (i.fins.size > 1) Pill(if (i.f.isEmpty()) "Normal" else FINISH[i.f] ?: i.f, i.f.isNotEmpty()) { tray.change(at, flip(i)) } else Status(FINISH[i.f.ifEmpty { "nonfoil" }] ?: "Normal")
+                            Spacer(Modifier.width(6.dp))
+                            IconButton(onClick = { if (i.q > 1) tray.change(at, i.copy(q = i.q - 1)) }, enabled = i.q > 1, modifier = Modifier.size(40.dp)) { Icon(Icons.Default.Remove, "Una menos de ${i.n}") }
+                            Text("${i.q}", fontWeight = FontWeight.Bold)
+                            IconButton(onClick = { tray.change(at, i.copy(q = i.q + 1)) }, Modifier.size(40.dp)) { Icon(Icons.Default.Add, "Una más de ${i.n}") }
+                        }
+                    }
+                    Column { IconButton(onClick = { onEdit(at) }) { Icon(Icons.Default.Edit, "Editar ${i.n}") }; IconButton(onClick = { tray.change(at, null) }) { Icon(Icons.Default.Delete, "Quitar ${i.n}", tint = Ink.hot) } }
+                }
+                HorizontalDivider(color = Ink.line)
             }
         }
-        Secondary("Crear un deck nuevo", Modifier.fillMaxWidth()) {
-            val id = newId(); val n = generateSequence(1) { it + 1 }.map { "Deck escaneado" + if (it > 1) " $it" else "" }.first { n -> app.store.decks.values.none { it.name == n } }
-            app.change(null) { it.putDeck(Deck(id, n, col = app.store.decks.size % DECK_COLORS.size)) }; setDest(ScanDest(id, "", dest.also)); picking = false
+        if (tray.items.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { Secondary("Limpiar", color = Ink.hot) { ask = true }; Primary("Guardar en…", Modifier.weight(1f), onClick = onSave) }
+    }
+    if (ask) AlertDialog({ ask = false }, title = { Text("¿Limpiar la lista?") }, text = { Text("Se quitan ${plural(tray.count, "carta", "cartas")} sin guardar.") },
+        confirmButton = { TextButton(onClick = { ask = false; tray.set(emptyList()); close() }) { Text("Limpiar", color = Ink.hot) } }, dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancelar") } })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ItemSheet(app: AppState, i: ScanItem, prints: List<SfCard>?, close: () -> Unit, onSave: (ScanItem) -> Unit) {
+    var n by remember { mutableStateOf(i) }; var langs by remember { mutableStateOf(false) }
+    ModalSheet(close) {
+        Text(i.n, fontSize = 22.sp, fontWeight = FontWeight.Black); Status("${n.sn} · ${n.s} #${n.c}"); app.mxn(n.price)?.let { Text(it, fontWeight = FontWeight.Bold) }
+        if (prints == null) Status("Buscando sus ediciones…") else Editions(app, prints, n) { c -> app.remember(c); n = itemOf(c, n.f.ifEmpty { "nonfoil" }, n.lang, n.q, n.cond) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            n.fins.forEach { f -> val v = if (f == "nonfoil") "" else f; Pill(FINISH[f] ?: f, n.f == v) { n = n.copy(f = v) } }
+            Box { AssistChip(onClick = { langs = true }, label = { Text(langName(n.lang)) }, trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) }); DropdownMenu(langs, { langs = false }) { LANGS.forEach { (c, l) -> DropdownMenuItem({ Text(l) }, onClick = { n = n.copy(lang = c); langs = false }) } } }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { CONDS.forEach { (c, _) -> Pill(c, n.cond == c) { n = n.copy(cond = c) } } }
+        Primary("Listo", Modifier.fillMaxWidth()) { onSave(n) }
+    }
+}
+
+@Composable
+private fun SaveSheet(app: AppState, tray: Tray, deckId: String?, close: () -> Unit, onDone: (String) -> Unit) {
+    var dest by remember { mutableStateOf((Files.read("escaner.json")?.let { runCatching { json.decodeFromString(ScanDest.serializer(), it) }.getOrNull() } ?: ScanDest()).let { d -> if (deckId != null) d.copy(deck = deckId, sec = "") else if (d.deck == null || d.deck in app.store.decks) d else ScanDest(also = d.also) }) }
+    var fresh by remember { mutableStateOf<String?>(null) }; var cmdr by remember { mutableStateOf(true) }
+    val toDeck = fresh != null || dest.deck != null; val cards = plural(tray.count, "carta", "cartas")
+    ModalSheet(close) {
+        Text("¿Dónde guardo ${if (tray.count == 1) "la carta" else "las $cards"}?", fontSize = 22.sp, fontWeight = FontWeight.Black)
+        Choice("Mi colección", null, !toDeck) { fresh = null; dest = dest.copy(deck = null) }
+        Text("En un deck", fontWeight = FontWeight.Bold)
+        Choice("Crear un deck nuevo", null, fresh != null) { if (fresh == null) fresh = "" }
+        if (fresh != null) { OutlinedTextField(fresh!!, { fresh = it.take(80) }, Modifier.fillMaxWidth(), label = { Text("Nombre del deck") }, singleLine = true, keyboardOptions = DoneKey); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Commander", cmdr) { cmdr = true }; Pill("Otro formato", !cmdr) { cmdr = false } } }
+        app.x.decks.forEach { d -> Choice(d.name, d.fmt, fresh == null && dest.deck == d.id) { fresh = null; dest = dest.copy(deck = d.id, sec = "") }
+            if (fresh == null && dest.deck == d.id) Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Al deck", dest.sec == "") { dest = dest.copy(sec = "") }; Pill(if (d.fmt == "Commander") "Posibles cartas" else "Sideboard", dest.sec == "S") { dest = dest.copy(sec = "S") } } }
+        if (toDeck) {
+            HorizontalDivider(color = Ink.line); Text("¿También en tu colección?", fontWeight = FontWeight.Bold)
+            Choice("En el deck y en mi colección", null, dest.also) { dest = dest.copy(also = true) }
+            Choice("Solo en el deck", null, !dest.also) { dest = dest.copy(also = false) }
+            Status("Elige solo en el deck si ya tenías esas cartas registradas.")
+        }
+        Primary("Guardar $cards", Modifier.fillMaxWidth()) {
+            val l = tray.items; val f = fresh; val nd = if (f != null) Deck(newId(), f.trim().ifEmpty { "Deck escaneado" }, if (cmdr) "Commander" else "Otro", app.store.decks.size % DECK_COLORS.size) else null
+            val to = if (nd != null) dest.copy(deck = nd.id, sec = "") else dest
+            app.change(null) { s -> (if (nd != null) s.putDeck(nd) else s).saveScans(l, to) }
+            Files.write("escaner.json", json.encodeToString(ScanDest.serializer(), to))
+            onDone("✓ $cards en ${to.deck?.let { app.store.decks[it]?.name } ?: "tu colección"}" + if (to.deck != null && to.also) " y en tu colección" else "")
         }
     }
 }

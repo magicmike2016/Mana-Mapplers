@@ -112,6 +112,12 @@ class LabTest {
         val d = saved().decks.values.first { it.name == "Krenko B2" }; assertEquals(100, d.cards.sumOf { it.q }); assertEquals(setOf("Krenko, Mob Boss", "Goblin Chieftain", "Skirk Prospector", "Mountain"), d.cards.map { it.n }.toSet())
     }
 
+    @Test fun foldSets() = runDesktopComposeUiTest(780, 1688) {
+        mock(seed()); start(); tab("Colección"); tap("Por colección"); wait("Ocultar todas"); shot("p1-colecciones"); assertTrue(has("C21 #260"))
+        onNodeWithContentDescription("Ocultar Commander 2021").performClick(); waitForIdle(); assertFalse(has("C21 #260")); assertTrue(has("Commander 2021")); assertEquals("C21", Files.read("plegadas.txt"))
+        tap("Ocultar todas"); shot("p2-plegadas"); assertFalse(has("M10 #146")); assertTrue(has("Magic 2010")); onNode(hasSetTextAction()).performTextInput("bolt"); waitForIdle(); assertTrue(has("M10 #146")); onNode(hasSetTextAction()).performTextClearance(); waitForIdle(); tap("Mostrar todas"); assertTrue(has("C21 #260"))
+    }
+
     @Test fun alreadyHave() = runDesktopComposeUiTest(780, 1688) {
         val junk = "Este texto no es una carta"
         mock(seed().let { s -> s.copy(decks = s.decks + ("k" to s.decks["k"]!!.let { it.copy(cards = it.cards + listOf(DeckCard("Opt", 3), DeckCard("Arcane Signet"), DeckCard("Impact Tremors"), DeckCard("Goblin Bombardment", 1, "S"), DeckCard(junk))) })) }); start(); tab("Decks"); tap("Goblins"); wait("de reglas · Ver"); wait("5 cartas no están en tu colección · Ya las tengo"); shot("n1-faltan")

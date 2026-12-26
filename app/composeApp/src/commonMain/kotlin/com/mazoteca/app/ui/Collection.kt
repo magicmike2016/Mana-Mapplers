@@ -9,12 +9,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +39,9 @@ fun CollectionScreen(app: AppState, nav: Nav) {
     var flt by rememberSaveable { mutableStateOf("all") }
     var bySet by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    // colecciones plegadas: se recuerdan entre visitas
+    var shut by remember { mutableStateOf(Files.read("plegadas.txt")?.split(',')?.toSet() ?: emptySet()) }
+    fun fold(s: Set<String>) { shut = s; Files.write("plegadas.txt", s.joinToString(",")) }
     var sel by remember { mutableStateOf(setOf<String>()) }
     var toDeck by remember { mutableStateOf(false) }
     fun mode(on: Boolean) { picking = on; app.selecting = on; sel = emptySet() }
@@ -73,6 +82,8 @@ fun CollectionScreen(app: AppState, nav: Nav) {
                     item { Pill("Por colección", bySet) { bySet = !bySet } }
                     item { Pill("Foil", flt == "foil") { flt = "foil" } }
                 }
+                if (bySet && q.isBlank() && groups.isNotEmpty()) { val all = groups.map { it.card.s.uppercase().ifEmpty { "-" } }.toSet(); val open = all.any { it !in shut }
+                    TextButton(onClick = { fold(if (open) shut + all else shut - all) }, contentPadding = PaddingValues(0.dp, 8.dp)) { Icon(if (open) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore, null); Spacer(Modifier.width(6.dp)); Text(if (open) "Ocultar todas" else "Mostrar todas") } }
                 if (groups.isEmpty()) Text(if (x.own.isEmpty()) "Todavía no hay cartas." else "Ninguna carta coincide.", color = Ink.mut, modifier = Modifier.padding(top = 16.dp))
             }
         }
@@ -89,13 +100,15 @@ fun CollectionScreen(app: AppState, nav: Nav) {
         }
         if (!bySet) items(groups, key = { it.k + "§" + it.gk }) { tile(it) }
         else groups.groupBy { it.card.s.uppercase() }.forEach { (code, gs) ->
+            val id = code.ifEmpty { "-" }; val closed = id in shut && q.isBlank(); val title = gs[0].card.sn.ifEmpty { code.ifEmpty { "Sin edición" } }
             item(key = "set-$code", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(gs[0].card.sn.ifEmpty { code.ifEmpty { "Sin edición" } }, fontSize = 18.sp, fontWeight = FontWeight.Bold); Status("${plural(gs.sumOf { it.q }, "carta", "cartas")} · ${plural(gs.map { it.k }.distinct().size, "distinta", "distintas")}") }
+                Row(Modifier.fillMaxWidth().clip(CardShape).background(Ink.surface).clickable(enabled = q.isBlank(), role = Role.Button, onClickLabel = if (closed) "Mostrar" else "Ocultar") { fold(if (closed) shut - id else shut + id) }.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (q.isBlank()) Icon(Icons.Default.ExpandMore, if (closed) "Mostrar $title" else "Ocultar $title", Modifier.padding(end = 8.dp).rotate(if (closed) -90f else 0f), tint = Ink.acc)
+                    Column(Modifier.weight(1f)) { Text(title, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold); Status("${plural(gs.sumOf { it.q }, "carta", "cartas")} · ${plural(gs.map { it.k }.distinct().size, "distinta", "distintas")}") }
                     if (code.isNotEmpty()) TextButton(onClick = { nav.go(Route.Album(code)) }) { Text("Ver álbum") }
                 }
             }
-            items(gs, key = { it.k + "§" + it.gk }) { tile(it) }
+            if (!closed) items(gs, key = { it.k + "§" + it.gk }) { tile(it) }
         }
     }
     if (picking) {

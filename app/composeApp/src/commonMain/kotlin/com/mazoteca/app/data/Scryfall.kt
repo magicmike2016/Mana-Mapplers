@@ -54,14 +54,22 @@ class Scryfall(private val http: HttpClient) {
     private val base = "https://api.scryfall.com/"
     private val lock = Mutex()
     private var last = 0L
+    private var lastHeavy = 0L
 
-    private suspend fun call(url: String, heavy: Boolean, body: String? = null): HttpResponse? {
+    /** Mientras el escáner pide algo, lo demás (precios, tipos) espera su turno. */
+    private var rush = 0
+    private suspend fun call(url: String, heavy: Boolean, body: String? = null, first: Boolean = false): HttpResponse? {
+        if (first) { rush++; try { return ask(url, heavy, body) } finally { rush-- } }
+        var n = 0; while (rush > 0 && n++ < 60) delay(100)
+        return ask(url, heavy, body)
+    }
+    private suspend fun ask(url: String, heavy: Boolean, body: String?): HttpResponse? {
         var err: Exception = ScryfallError("No se pudo conectar con Scryfall.")
         repeat(3) { a ->
             lock.withLock {
-                val wait = last + (if (heavy) 520 else 110) - nowMs()
+                val wait = maxOf(last + 110, if (heavy) lastHeavy + 520 else 0) - nowMs()
                 if (wait > 0) delay(wait)
-                last = nowMs()
+                last = nowMs(); if (heavy) lastHeavy = last
             }
             try {
                 val r = if (body != null) http.post(url) { contentType(ContentType.Application.Json); setBody(body); hdr() } else http.get(url) { hdr() }
@@ -83,22 +91,25 @@ class Scryfall(private val http: HttpClient) {
     }
     private fun HttpRequestBuilder.hdr() { header(HttpHeaders.Accept, "application/json"); header(HttpHeaders.UserAgent, SF_AGENT) }
 
-    private suspend fun list(url: String): SfList? = call(url, true)?.let { json.decodeFromString(SfList.serializer(), it.bodyAsText()) }
+    private suspend fun list(url: String, first: Boolean = false): SfList? = call(url, true, first = first)?.let { json.decodeFromString(SfList.serializer(), it.bodyAsText()) }
 
     suspend fun named(name: String): SfCard? = call(base + "cards/named?exact=" + name.split(" // ")[0].encodeURLParameter(), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
     suspend fun fuzzy(name: String): SfCard? = call(base + "cards/named?fuzzy=" + name.encodeURLParameter(), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
-    suspend fun print(set: String, num: String, lang: String? = null): SfCard? = call(base + "cards/${set.lowercase().encodeURLPathPart()}/${num.encodeURLPathPart()}" + (lang?.let { "/$it" } ?: ""), true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
+    suspend fun print(set: String, num: String, lang: String? = null): SfCard? = call(base + "cards/${set.lowercase().encodeURLPathPart()}/${num.encodeURLPathPart()}" + (lang?.let { "/$it" } ?: ""), false, first = true)?.let { json.decodeFromString(SfCard.serializer(), it.bodyAsText()) }
 
     suspend fun autocomplete(q: String): List<String> {
         val r = call(base + "cards/autocomplete?q=" + q.encodeURLParameter(), false) ?: return emptyList()
         return json.parseToJsonElement(r.bodyAsText()).jsonObject["data"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
     }
 
+    /** Los nombres de todas las cartas, para reconocerlas en el teléfono. */
+    suspend fun cardNames(): List<String> = call(base + "catalog/card-names", false)?.let { json.parseToJsonElement(it.bodyAsText()).jsonObject["data"]?.jsonArray?.map { n -> n.jsonPrimitive.content } } ?: emptyList()
+
     suspend fun search(q: String, extra: String = ""): SfList? = list(base + "cards/search?q=" + q.encodeURLParameter() + extra)
 
     /** Todas las ediciones en papel de una carta, de la más nueva a la más vieja. */
-    suspend fun prints(name: String, onPage: (List<SfCard>) -> Unit) {
-        var page = list(base + "cards/search?unique=prints&order=released&q=" + "!\"${name.split(" // ")[0]}\" game:paper".encodeURLParameter()) ?: return
+    suspend fun prints(name: String, first: Boolean = false, onPage: (List<SfCard>) -> Unit) {
+        var page = list(base + "cards/search?unique=prints&order=released&q=" + "!\"${name.split(" // ")[0]}\" game:paper".encodeURLParameter(), first) ?: return
         onPage(page.data)
         var n = 0
         while (page.has_more && n++ < 10) {

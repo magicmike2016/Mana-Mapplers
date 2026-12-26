@@ -8,7 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -50,10 +54,34 @@ data class Player(
     val art: String? = null,
     val artist: String? = null,
     val color: Int = 0,
+    val tokens: Map<String, Int> = emptyMap(),
 )
 
 @Serializable
 data class LifeGame(val start: Int = 40, val players: List<Player> = emptyList(), val deaths: Map<Int, String> = emptyMap())
+
+/** Marcas y fichas que puede tener un jugador. [one]: solo un jugador a la vez; [max] 1 es de sí o no. */
+data class TokenKind(val id: String, val icon: String, val name: String, val note: String, val max: Int = 99, val one: Boolean = false)
+val STATES = listOf(
+    TokenKind("monarca", "👑", "Monarca", "Roba una carta al final de tu turno. Lo tiene un solo jugador.", 1, true),
+    TokenKind("iniciativa", "🗝", "Iniciativa", "Entras a Undercity. La tiene un solo jugador.", 1, true),
+    TokenKind("ciudad", "🏙", "Bendición de la ciudad", "City's blessing, por Ascend. No se pierde.", 1),
+    TokenKind("historia", "📖", "Historia perdurable", "The enduring story, por Storied. No se pierde.", 1),
+    TokenKind("anillo", "💍", "El Anillo te tienta", "Cuántas veces, hasta 4.", 4),
+    TokenKind("velocidad", "🏁", "Velocidad", "Start your engines, hasta 4.", 4),
+    TokenKind("emblema", "🛡", "Emblemas", "De planeswalkers y otras cartas."),
+)
+val COUNTS = listOf(
+    TokenKind("impuesto", "💰", "Impuesto de comandante", "Suma 2 por cada vez que lo lanzaste desde la zona de mando."),
+    TokenKind("energia", "⚡", "Energía", ""), TokenKind("experiencia", "⭐", "Experiencia", ""), TokenKind("radiacion", "☢", "Radiación", ""),
+    TokenKind("tesoro", "💎", "Tesoros", ""), TokenKind("comida", "🍎", "Comida", ""), TokenKind("pista", "🔍", "Pistas", ""), TokenKind("sangre", "🩸", "Sangre", ""),
+    TokenKind("mapa", "🗺", "Mapas", ""), TokenKind("criatura", "🐾", "Fichas de criatura", ""),
+)
+/** Las que inventa el jugador se guardan como "+Nombre". */
+fun tokenKind(id: String): TokenKind = (STATES + COUNTS).firstOrNull { it.id == id } ?: TokenKind(id, "🔹", id.removePrefix("+"), "")
+
+fun LifeGame.setToken(i: Int, k: TokenKind, n: Int): LifeGame { val v = n.coerceIn(0, k.max)
+    return copy(players = players.mapIndexed { j, p -> if (j == i) p.copy(tokens = if (v > 0) p.tokens + (k.id to v) else p.tokens - k.id) else if (k.one && v > 0) p.copy(tokens = p.tokens - k.id) else p }) }
 
 val PLAYER_COLORS = listOf(0xFF8A2F5C, 0xFF1F6F8B, 0xFF2F6B4F, 0xFFA63A2B, 0xFF8A6200, 0xFF3D4F8A)
 
@@ -66,7 +94,7 @@ private fun saveGame(g: LifeGame) = Files.write("vidas.json", json.encodeToStrin
 
 fun newGame(n: Int, start: Int, old: List<Player>) = LifeGame(start, (0 until n).map { i ->
     val o = old.getOrNull(i)
-    Player(o?.name ?: "Jugador ${i + 1}", start, commander = o?.commander, art = o?.art, artist = o?.artist, color = i)
+    Player(o?.name ?: "Jugador ${i + 1}", start, commander = o?.commander, art = o?.art, artist = o?.artist, color = o?.color ?: i)
 })
 
 @Composable
@@ -75,6 +103,7 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var counters by remember { mutableStateOf<Int?>(null) }
+    var tokens by remember { mutableStateOf<Int?>(null) }
     var dice by remember { mutableStateOf(false) }
     var rollNow by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf<LifeGame?>(null) }
@@ -97,7 +126,7 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
         Table(g.players.size) { i, rot ->
             PlayerPanel(g.players[i], g.deaths[i], rot,
                 onLife = { d -> set(g.copy(players = g.players.toMutableList().also { it[i] = it[i].copy(life = it[i].life + d) })) },
-                onCounters = { counters = i }, onEdit = { editing = i })
+                onCounters = { counters = i }, onTokens = { tokens = i }, onEdit = { editing = i })
         }
         // menú y D20 al centro de la mesa, siempre a la mano
         val mid: @Composable () -> Unit = {
@@ -123,6 +152,7 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     }
     editing?.let { i -> PlayerEditor(app, g.players[i], { editing = null }) { p -> set(g.copy(players = g.players.toMutableList().also { it[i] = p })); editing = null } }
     counters?.let { i -> CountersSheet(g, i, { counters = null }) { set(it) } }
+    tokens?.let { i -> TokensSheet(g, i, { tokens = null }) { set(it) } }
     if (dice) DiceSheet(g.players.map { it.name }, rollNow) { dice = false }
 }
 
@@ -155,14 +185,15 @@ fun Modifier.turned(deg: Int) = layout { m, c ->
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PlayerPanel(p: Player, death: String?, rot: Int, onLife: (Int) -> Unit, onCounters: () -> Unit, onEdit: () -> Unit) {
+fun PlayerPanel(p: Player, death: String?, rot: Int, onLife: (Int) -> Unit, onCounters: () -> Unit, onTokens: () -> Unit, onEdit: () -> Unit) {
     var delta by remember { mutableStateOf(0) }
     LaunchedEffect(delta) { if (delta != 0) { delay(1600); delta = 0 } }
     val col = Color(PLAYER_COLORS[p.color % PLAYER_COLORS.size])
     Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(col)) {
-        if (p.art != null) AsyncImage(p.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .55f)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.15f), Color.Black.copy(.55f)))))
         Box(Modifier.fillMaxSize().turned(rot)) {
+            // la ilustración queda derecha para quien está sentado de ese lado
+            if (p.art != null) AsyncImage(p.art, p.commander, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -.4f))
+            Box(Modifier.fillMaxSize().background(if (p.art != null) Brush.radialGradient(listOf(Color.Black.copy(.62f), Color.Black.copy(.28f))) else Brush.verticalGradient(listOf(Color.Black.copy(.15f), Color.Black.copy(.55f)))))
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight().combinedClickable(onClick = { onLife(-1); delta -= 1 }, onLongClick = { onLife(-10); delta -= 10 }), contentAlignment = Alignment.CenterStart) {
                     Icon(Icons.Default.Remove, "Quitar vida a ${p.name}", Modifier.padding(16.dp).size(30.dp), tint = Color.White.copy(.6f))
@@ -172,12 +203,22 @@ fun PlayerPanel(p: Player, death: String?, rot: Int, onLife: (Int) -> Unit, onCo
                 }
             }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(p.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onEdit).padding(horizontal = 10.dp, vertical = 4.dp))
+                Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Cambiar nombre y comandante", onClick = onEdit).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(p.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    if (p.art == null) Text("+ Comandante", color = Color.White, fontSize = 12.sp, modifier = Modifier.clip(CircleShape).background(Color.Black.copy(.35f)).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
                 Text("${p.life}", color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Black, lineHeight = 72.sp)
                 if (delta != 0) Text(if (delta > 0) "+$delta" else "$delta", color = if (delta > 0) Ink.ok else Ink.hot, fontWeight = FontWeight.Bold)
-                Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(.35f)).clickable(onClick = onCounters).padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("☠ ${p.poison}", color = if (p.poison > 0) Color(0xFFB6F27A) else Color.White.copy(.8f), fontWeight = FontWeight.Bold)
-                    Text("⚔ ${p.cmd.values.maxOrNull() ?: 0}", color = Color.White.copy(.85f), fontWeight = FontWeight.Bold)
+                Row(Modifier.padding(top = 4.dp, start = 8.dp, end = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.clip(CircleShape).background(Color.Black.copy(.45f)).clickable(onClickLabel = "Veneno y daño de comandante", onClick = onCounters).padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("☠ ${p.poison}", color = if (p.poison > 0) Color(0xFFB6F27A) else Color.White.copy(.8f), fontWeight = FontWeight.Bold)
+                        Text("⚔ ${p.cmd.values.maxOrNull() ?: 0}", color = Color.White.copy(.85f), fontWeight = FontWeight.Bold)
+                    }
+                    Row(Modifier.clip(CircleShape).background(Color.Black.copy(.45f)).clickable(onClickLabel = "Tokens de ${p.name}", onClick = onTokens).padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        (STATES + COUNTS).map { it.id }.filter { it in p.tokens }.plus(p.tokens.keys.filter { it.startsWith("+") }).forEach { id -> val k = tokenKind(id); val n = p.tokens[id] ?: 0
+                            Text(k.icon + (if (id.startsWith("+")) " " + k.name.take(12) else "") + if (k.max > 1) " $n" else "", Modifier.semantics { contentDescription = k.name + if (k.max > 1) ": $n" else "" }, color = Color.White, fontWeight = FontWeight.Bold) }
+                        Text(if (p.tokens.isEmpty()) "+ Tokens" else "+", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
                 }
                 p.artist?.let { Text("Ilustración: $it", color = Color.White.copy(.6f), fontSize = 10.sp, modifier = Modifier.padding(top = 4.dp)) }
             }
@@ -232,11 +273,34 @@ fun CountersSheet(g: LifeGame, i: Int, onClose: () -> Unit, onSet: (LifeGame) ->
     }
 }
 
+@Composable
+fun TokensSheet(g: LifeGame, i: Int, onClose: () -> Unit, onSet: (LifeGame) -> Unit) {
+    val p = g.players[i]; var own by remember { mutableStateOf("") }
+    @Composable fun line(k: TokenKind) { val n = p.tokens[k.id] ?: 0
+        if (k.max == 1) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).toggleable(n > 0, role = Role.Switch) { onSet(g.setToken(i, k, if (it) 1 else 0)) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 10.dp)) { Text("${k.icon} ${k.name}", fontWeight = FontWeight.SemiBold); val who = if (k.one) g.players.filterIndexed { j, o -> j != i && k.id in o.tokens }.firstOrNull() else null; Status(if (who != null) "Ahora la tiene ${who.name}." else k.note) }
+            Switch(n > 0, null) }
+        else Column { Stepper("${k.icon} ${k.name}", n) { onSet(g.setToken(i, k, n + it)) }; if (k.note.isNotEmpty()) Status(k.note) } }
+    ModalSheet(onClose) {
+        Text("Tokens de ${p.name}", fontSize = 22.sp, fontWeight = FontWeight.Black)
+        STATES.forEach { line(it) }
+        HorizontalDivider(color = Ink.line); Text("Fichas y contadores", fontWeight = FontWeight.Bold)
+        COUNTS.forEach { line(it) }; p.tokens.keys.filter { it.startsWith("+") }.forEach { line(tokenKind(it)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(own, { own = it.take(24) }, Modifier.weight(1f), label = { Text("Otro token") }, singleLine = true, keyboardOptions = DoneKey)
+            Secondary("Agregar") { val t = own.trim(); if (t.isNotEmpty()) { val k = tokenKind("+$t"); onSet(g.setToken(i, k, (p.tokens[k.id] ?: 0) + 1)); own = "" } }
+        }
+        if (p.tokens.isNotEmpty()) TextButton(onClick = { onSet(g.copy(players = g.players.mapIndexed { j, o -> if (j == i) o.copy(tokens = emptyMap()) else o })) }) { Text("Quitar todos", color = Ink.hot) }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame) -> Unit) {
     var n by remember { mutableStateOf(old?.players?.size ?: 4) }
     var start by remember { mutableStateOf(old?.start ?: 40) }
+    var ps by remember { mutableStateOf(newGame(6, 40, old?.players ?: emptyList()).players) }; var edit by remember { mutableStateOf<Int?>(null) }
+    edit?.let { i -> PlayerEditor(app, ps[i], { edit = null }) { p -> ps = ps.toMutableList().also { it[i] = p }; edit = null } }
     Column(Modifier.fillMaxSize().background(Ink.bg).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Contador de vidas", fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
@@ -246,8 +310,13 @@ fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (1..6).forEach { Pill("$it", n == it) { n = it } } }
         Text("Vidas iniciales", fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(20, 25, 30, 40).forEach { Pill("$it", start == it) { start = it } } }
-        Status("Commander se juega con 40. Al empezar, toca el nombre de cada jugador para cambiarlo y elegir su comandante.")
-        Primary("Empezar", Modifier.fillMaxWidth()) { onStart(newGame(n, start, old?.players ?: emptyList())) }
+        Status("Commander se juega con 40.")
+        Text("Quién juega y con qué comandante", fontWeight = FontWeight.Bold)
+        ps.take(n).forEachIndexed { i, p -> Row(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(14.dp)).background(Color(PLAYER_COLORS[p.color % PLAYER_COLORS.size])).clickable { edit = i }, verticalAlignment = Alignment.CenterVertically) {
+            if (p.art != null) AsyncImage(p.art, null, Modifier.width(88.dp).fillMaxHeight(), contentScale = ContentScale.Crop)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(p.name, color = Color.White, fontWeight = FontWeight.Bold); Text(p.commander ?: "Elegir comandante de fondo", color = Color.White.copy(.85f), fontSize = 13.sp) }
+            Icon(Icons.Default.Edit, "Editar a ${p.name}", Modifier.padding(14.dp), tint = Color.White) } }
+        Primary("Empezar", Modifier.fillMaxWidth()) { onStart(newGame(n, start, ps)) }
     }
 }
 
@@ -261,11 +330,12 @@ fun PlayerEditor(app: AppState, p: Player, onClose: () -> Unit, onSave: (Player)
     var artist by remember { mutableStateOf(p.artist) }
     var busy by remember { mutableStateOf(false) }
     var color by remember { mutableStateOf(p.color) }
+    var err by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val mine = remember { app.store.decks.values.mapNotNull { commanderOf(it)?.n }.distinct() }
     LaunchedEffect(q) { if (q.length < 3) { sug = emptyList(); return@LaunchedEffect }; delay(300); sug = runCatching { app.sf.autocomplete(q) }.getOrDefault(emptyList()).take(5) }
-    fun choose(n: String) { pick = n; q = ""; sug = emptyList(); busy = true
-        scope.launch { val c = runCatching { app.sf.named(n) }.getOrNull(); art = c?.img("art"); artist = c?.artist; if (c != null) pick = c.name; busy = false } }
+    fun choose(n: String) { pick = n; q = ""; sug = emptyList(); busy = true; err = null
+        scope.launch { val c = runCatching { app.sf.named(n) }.getOrNull(); art = c?.img("art"); artist = c?.artist; if (c != null) pick = c.name; if (art == null) err = "No pude traer la ilustración. Revisa tu internet e intenta de nuevo."; busy = false } }
     ModalSheet(onClose) {
         Text("Jugador", fontSize = 22.sp, fontWeight = FontWeight.Black)
         OutlinedTextField(name, { name = it.take(20) }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true, keyboardOptions = DoneKey)
@@ -276,6 +346,7 @@ fun PlayerEditor(app: AppState, p: Player, onClose: () -> Unit, onSave: (Player)
         OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Buscar otro comandante (en inglés)") }, singleLine = true, keyboardOptions = DoneKey)
         sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { choose(s) }.padding(vertical = 8.dp), fontWeight = FontWeight.SemiBold) }
         if (busy) Status("Buscando la ilustración…")
+        err?.let { Status(it, Ink.hot) }
         if (art != null) Box(Modifier.fillMaxWidth().height(140.dp).clip(RoundedCornerShape(14.dp))) { AsyncImage(art, pick, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (pick != null) TextButton(onClick = { pick = null; art = null; artist = null }) { Text("Quitar comandante") }
         Primary("Guardar", Modifier.fillMaxWidth()) { onSave(p.copy(name = name.ifBlank { p.name }, commander = pick, art = art, artist = artist, color = color)) }

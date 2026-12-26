@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.*
 import platform.AVFoundation.*
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.CoreMedia.*
 import platform.CoreVideo.*
@@ -14,19 +15,19 @@ import platform.QuartzCore.CATransaction
 import platform.UIKit.*
 import platform.Vision.*
 import platform.darwin.*
-import platform.posix.QOS_CLASS_UTILITY
+import platform.posix.QOS_CLASS_USER_INITIATED
 import kotlin.concurrent.Volatile
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun CameraReader(modifier: Modifier, torch: Boolean, guide: Guide, active: Boolean, onState: (CamState) -> Unit, read: (List<OcrLine>) -> Reading, onReading: (Reading) -> Unit) {
-    val state by rememberUpdatedState(onState); val rd by rememberUpdatedState(read); val done by rememberUpdatedState(onReading)
+actual fun CameraReader(modifier: Modifier, torch: Boolean, guide: Guide, active: Boolean, zones: () -> List<Zone>, onState: (CamState) -> Unit, read: (List<OcrLine>) -> Reading, onReading: (Reading) -> Unit) {
+    val state by rememberUpdatedState(onState); val rd by rememberUpdatedState(read); val done by rememberUpdatedState(onReading); val plan by rememberUpdatedState(zones)
     var ok by remember { mutableStateOf(AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized) }
     LaunchedEffect(Unit) {
         if (ok) state(CamState.On) else AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { g -> dispatch_async(dispatch_get_main_queue()) { ok = g; state(if (g) CamState.On else CamState.Denied) } }
     }
     if (!ok) return
-    val cam = remember { IosCamera({ rd(it) }) { done(it) } }
+    val cam = remember { IosCamera({ plan() }, { rd(it) }) { done(it) } }
     SideEffect { cam.guide = guide; cam.active = active }
     UIKitView(factory = { cam.view }, modifier = modifier)
     LaunchedEffect(Unit) { if (!cam.start()) state(CamState.NoCamera) }
@@ -45,11 +46,11 @@ private class PreviewUIView(val preview: AVCaptureVideoPreviewLayer, val onSize:
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private class IosCamera(private val read: (List<OcrLine>) -> Reading, private val onReading: (Reading) -> Unit) : NSObject(), AVCaptureVideoDataOutputSampleBufferDelegateProtocol {
+private class IosCamera(private val plan: () -> List<Zone>, private val read: (List<OcrLine>) -> Reading, private val onReading: (Reading) -> Unit) : NSObject(), AVCaptureVideoDataOutputSampleBufferDelegateProtocol {
     private val session = AVCaptureSession()
     private val device = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
-    // Prioridad menor que la imagen de la cámara: si el teléfono anda ocupado, espera la lectura y no la vista
-    private val queue = dispatch_queue_create("mazoteca.escaner", dispatch_queue_attr_make_with_qos_class(null, QOS_CLASS_UTILITY, 0))
+    // Prioridad alta pero menor que la de la pantalla: si el teléfono anda ocupado, espera la lectura y no la vista
+    private val queue = dispatch_queue_create("mazoteca.escaner", dispatch_queue_attr_make_with_qos_class(null, QOS_CLASS_USER_INITIATED, 0))
     private val control = dispatch_queue_create("mazoteca.camara", null)
     @Volatile var guide = Guide(.1f, .1f, .9f, .6f)
     @Volatile var active = true
@@ -63,7 +64,9 @@ private class IosCamera(private val read: (List<OcrLine>) -> Reading, private va
         val input = AVCaptureDeviceInput.deviceInputWithDevice(d, null) ?: return false
         if (session.inputs.isEmpty()) {
             session.beginConfiguration()
-            if (session.canSetSessionPreset(AVCaptureSessionPreset1920x1080)) session.sessionPreset = AVCaptureSessionPreset1920x1080
+            // En 4K el renglón de la edición, que mide 1 mm, sale con el doble de detalle; solo se procesan las franjas
+            if (session.canSetSessionPreset(AVCaptureSessionPreset3840x2160)) session.sessionPreset = AVCaptureSessionPreset3840x2160
+            else if (session.canSetSessionPreset(AVCaptureSessionPreset1920x1080)) session.sessionPreset = AVCaptureSessionPreset1920x1080
             if (!session.canAddInput(input)) { session.commitConfiguration(); return false }
             session.addInput(input)
             val out = AVCaptureVideoDataOutput().apply { alwaysDiscardsLateVideoFrames = true; setSampleBufferDelegate(this@IosCamera, queue) }
@@ -73,6 +76,10 @@ private class IosCamera(private val read: (List<OcrLine>) -> Reading, private va
                 if (d.isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) d.focusMode = AVCaptureFocusModeContinuousAutoFocus
                 if (d.isAutoFocusRangeRestrictionSupported()) d.autoFocusRangeRestriction = AVCaptureAutoFocusRangeRestrictionNear
                 d.videoZoomFactor = closeUpZoom(d)
+                // enfoca y mide la luz donde va la carta, no en el centro de la pantalla (la imagen viene acostada)
+                val g = guide; val at = CGPointMake(((g.t + g.b) / 2).toDouble(), 1 - ((g.l + g.r) / 2).toDouble())
+                if (d.isFocusPointOfInterestSupported()) { d.focusPointOfInterest = at; if (d.isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) d.focusMode = AVCaptureFocusModeContinuousAutoFocus }
+                if (d.isExposurePointOfInterestSupported()) { d.exposurePointOfInterest = at; if (d.isExposureModeSupported(AVCaptureExposureModeContinuousAutoExposure)) d.exposureMode = AVCaptureExposureModeContinuousAutoExposure }
                 d.unlockForConfiguration()
             }
         }
@@ -95,7 +102,7 @@ private class IosCamera(private val read: (List<OcrLine>) -> Reading, private va
         if (d.hasTorch && d.lockForConfiguration(null)) { d.torchMode = if (on) AVCaptureTorchModeOn else AVCaptureTorchModeOff; d.unlockForConfiguration() }
     }
 
-    private class Zone(val x: Double, val y: Double, val w: Double, val h: Double) {
+    private class Area(val x: Double, val y: Double, val w: Double, val h: Double) {
         val req = VNRecognizeTextRequest(completionHandler = null).apply { recognitionLevel = VNRequestTextRecognitionLevelAccurate; usesLanguageCorrection = false; minimumTextHeight = 0f; regionOfInterest = CGRectMake(x, y, w, h) }
     }
 
@@ -108,14 +115,12 @@ private class IosCamera(private val read: (List<OcrLine>) -> Reading, private va
         val iw = CVPixelBufferGetHeight(px).toDouble(); val ih = CVPixelBufferGetWidth(px).toDouble()
         // La vista previa llena la pantalla y recorta los lados: se pasa de lo que se ve a la imagen completa
         val k = maxOf(vw / iw, vh / ih); val dx = (iw * k - vw) / 2; val dy = (ih * k - vh) / 2
-        val g = guide; val ch = g.b - g.t; val mx = (g.r - g.l) * .05f
-        // Solo se leen los dos renglones que importan: nombre (arriba) y edición (abajo)
-        fun zone(top: Float, bottom: Float): Zone {
-            val l = (((g.l - mx) * vw + dx) / k / iw).coerceIn(0.0, 1.0); val r = (((g.r + mx) * vw + dx) / k / iw).coerceIn(0.0, 1.0)
-            val t = ((top * vh + dy) / k / ih).coerceIn(0.0, 1.0); val b = ((bottom * vh + dy) / k / ih).coerceIn(0.0, 1.0)
-            return Zone(l, 1 - b, r - l, b - t)
+        // Solo se leen las franjas que importan en este cuadro
+        val zones = plan().map { z ->
+            val l = ((z.l * vw + dx) / k / iw).coerceIn(0.0, 1.0); val r = ((z.r * vw + dx) / k / iw).coerceIn(0.0, 1.0)
+            val t = ((z.t * vh + dy) / k / ih).coerceIn(0.0, 1.0); val b = ((z.b * vh + dy) / k / ih).coerceIn(0.0, 1.0)
+            Area(l, 1 - b, r - l, b - t)
         }
-        val zones = listOf(zone(g.t - ch * .05f, g.t + ch * .19f), zone(g.t + ch * .82f, g.b + ch * .07f))
         autoreleasepool {
             VNImageRequestHandler(cVPixelBuffer = px, orientation = kCGImagePropertyOrientationRight, options = emptyMap<Any?, Any?>()).performRequests(zones.map { it.req }, null)
             val lines = zones.flatMap { z -> z.req.results.orEmpty().filterIsInstance<VNRecognizedTextObservation>().mapNotNull { o ->

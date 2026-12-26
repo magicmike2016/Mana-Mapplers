@@ -29,7 +29,6 @@ lifecycle-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runti
 camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
 camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
 camera-view = { module = "androidx.camera:camera-view", version.ref = "camera" }
-camera-mlkit = { module = "androidx.camera:camera-mlkit-vision", version.ref = "camera" }
 mlkit-text = { module = "com.google.mlkit:text-recognition", version.ref = "mlkit-text" }
 google-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "google-auth" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
