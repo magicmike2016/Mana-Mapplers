@@ -13,24 +13,24 @@ class ScanTest {
 
     @Test fun modernCard() {
         val r = readCard(listOf(l("Damning Verdict 3 ☼☼", .06), l("Sorcery", .58), l("Destroy all creatures with no", .7), l("015/093 R", .94), l("NCC • EN  GABOLEPS", .96), l("™ & © 2022 Wizards of the Coast", .945, .6)), g, sets)
-        assertEquals(Reading("Damning Verdict", "NCC", "15", "en"), r.copy(bottom = emptyList()))
+        assertEquals(Reading("Damning Verdict", "NCC", "15", "en"), r.copy(bottom = emptyList(), texts = emptyList()))
     }
     @Test fun newerLayoutAndSpanish() {
         val r = readCard(listOf(l("Anillo solar", .06), l("R 0263", .94), l("MKM • ES  Mike Bierek", .96)), g, sets)
-        assertEquals(Reading("Anillo solar", "MKM", "263", "es"), r.copy(bottom = emptyList()))
+        assertEquals(Reading("Anillo solar", "MKM", "263", "es"), r.copy(bottom = emptyList(), texts = emptyList()))
     }
     @Test fun confusedCharactersAndFoilStar() {
         assertEquals("C21", fixSet("CZI", sets)); assertEquals("DOM", fixSet("D0M", sets)); assertEquals("2X2", fixSet("2XZ", sets)); assertNull(fixSet("QQQ", sets))
         val r = readCard(listOf(l("Sol Ring", .05), l("O63/4O9 U", .94), l("CZ1 ★ EN Mike", .96)), g, sets)
-        assertEquals(Reading("Sol Ring", "C21", "63", "en", true), r.copy(bottom = emptyList()))
+        assertEquals(Reading("Sol Ring", "C21", "63", "en", true), r.copy(bottom = emptyList(), texts = emptyList()))
     }
     @Test fun oldCardGivesOnlyName() {
         val r = readCard(listOf(l("Lightning Bolt", .06), l("Illus. Christopher Rush", .92), l("© 1995 Wizards of the Coast, Inc.", .95)), g, sets)
-        assertEquals(Reading("Lightning Bolt"), r.copy(bottom = emptyList()))
+        assertEquals(Reading("Lightning Bolt"), r.copy(bottom = emptyList(), texts = emptyList()))
     }
     @Test fun ignoresTextOutsideCard() {
         val r = readCard(listOf(OcrLine("Teclado", .3f, .01f, .3f, .02f), l("Opt", .05), OcrLine("ABC EN 123/456", .2f, .97f, .3f, .02f)), g, sets)
-        assertEquals(Reading("Opt"), r.copy(bottom = emptyList()))
+        assertEquals(Reading("Opt"), r.copy(bottom = emptyList(), texts = emptyList()))
     }
     @Test fun votesNeedAgreement() {
         val v = Votes(); val a = Reading("Sol Ring", "C21", "263", "en")
@@ -47,12 +47,25 @@ class ScanTest {
         assertEquals("Delver of Secrets // Insectile Aberration", names.find("Insectile Aberration")?.name)
         val r = readCard(listOf(l("Witherbloom, the Ba1ancer 6OO", .06), l("M 0245", .94), l("SOS • EN Chase Stone", .96)), g, sets, names); assertEquals("Witherbloom, the Balancer", r.card)
         // carta chueca, fuera del marco
-        assertEquals("Lightning Bolt", readCard(listOf(l("Lightning Bolt", .4), l("Instant", .7), l("CLU EN Mike", .9)), g, sets, names).let { assertEquals(listOf("Instant", "CLU EN Mike"), it.bottom); it.card })
+        assertEquals("Lightning Bolt", readCard(listOf(l("Lightning Bolt", .4), l("Instant", .7), l("CLU EN Mike", .9)), g, sets, names).let { assertEquals(listOf("CLU EN Mike"), it.bottom); it.card })
         var n = 0; val t = kotlin.time.TimeSource.Monotonic.markNow(); repeat(40) { if (names.find("Texto cualquiera $it largo de regla".replace("$it", "x".repeat(it % 9))) != null) n++ }
         println("BUSQUEDA ms por renglón: " + t.elapsedNow().inWholeMicroseconds / 40000.0)
     }
     private fun pr(set: String, num: String, year: Int, artist: String = "Ana Ruiz") = SfCard("X", set.lowercase(), collector_number = num, released_at = "$year-05-01", artist = artist)
     private fun pick(l: List<SfCard>, vararg t: String, n: Int = 1) = pickPrint(l, List(n) { t.toList() }).let { it.ranked[0].set.uppercase() + "/" + it.ranked[0].collector_number + if (it.sure) "" else "?" }
+    @Test fun specialFrames() {
+        val idx = NameIndex(listOf("Thranduil, the Elvenking", "Elvenking's Guard", "High Fantasy", "Sol Ring")); val ss = setOf("HOB", "SOS", "C21")
+        fun top(vararg n: Pair<String, Double>) = n.map { l(it.first, it.second) }.toTypedArray()
+        val low = arrayOf(l("R 0246", .935), l("HOB★EN JAMES BOUSEMA", .955), l("™ & © 2026 Wizards of the Coast", .945), l("5/6", .87))
+        // nombre en dos renglones, debajo del tipo y del autor
+        val r = readCard(listOf(*top("LEGENDARY CREATURE — ELF NOBLE" to .06, "J.R.R. TOLKIEN" to .1, "Chranduil, the" to .16, "Elvenking" to .24), *low), g, ss, idx)
+        assertEquals("Thranduil, the Elvenking", r.card); assertEquals("HOB/246", r.print); assertTrue(r.foil); assertEquals("en", r.lang)
+        // aunque el nombre no se entienda, el código de abajo y el artista la confirman
+        val c = SfCard("Thranduil, the Elvenking", "hob", collector_number = "246", artist = "James Bousema"); val q = readCard(listOf(*top("LEGENDARY CREATURE — ELF NOBLE" to .06, "@bcomdvil tbe" to .16), *low), g, ss, idx)
+        assertNull(q.card); assertNull(q.name?.takeIf { "LEGEND" in it }); assertTrue(confirms(c, q)); assertFalse(confirms(c.copy(name = "Otra carta", artist = "Ana Ruiz"), q))
+        assertTrue(confirms(c.copy(artist = null), q.copy(texts = listOf("Thranduil has all activated abilities"))))
+        for ((t, f) in listOf("HOB★EN" to true, "HOB*EN" to true, "HOBXEN" to true, "HOB X EN" to true, "HOB • EN" to false, "HOBOEN" to false, "HOB EN" to false)) assertEquals(listOf(SetCode("HOB", "en", f)), setCodes(t, ss), t)
+    }
     @Test fun findsEditionWithPartialClues() {
         val ps = listOf(pr("SOS", "245", 2026), pr("PSOS", "245p", 2026), pr("SOS", "312", 2026, "Mike Bierek"), pr("C21", "263", 2021), pr("LEA", "161", 1993, "Christopher Rush"), pr("4ED", "208", 1995, "Christopher Rush"))
         assertEquals("SOS/245", pick(ps, "M 0245", "SOS • EN Ana Ruiz", "™ & © 2026 Wizards"))

@@ -24,7 +24,7 @@ import kotlinx.serialization.json.*
     val image_uris: SfImages? = null, val card_faces: List<SfFace>? = null, val type_line: String? = null,
     val oracle_text: String? = null, val color_identity: List<String> = emptyList(), val cmc: Double = 0.0,
     val legalities: Map<String, String> = emptyMap(), val lang: String = "en",
-    val printed_name: String? = null, val printed_type_line: String? = null, val printed_text: String? = null,
+    val printed_name: String? = null, val flavor_name: String? = null, val printed_type_line: String? = null, val printed_text: String? = null,
     val artist: String? = null, val mana_cost: String? = null,
 ) {
     fun img(size: String = "normal"): String? {

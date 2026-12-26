@@ -29,7 +29,9 @@ class ScanScreenTest {
             val u = r.url.toString().decodeURLPart(); val h = headersOf(HttpHeaders.ContentType, "application/json")
             when {
                 "card-names" in u -> respond("""{"data":["Damning Verdict","Sol Ring","Lightning Bolt","Krenko, Mob Boss"]}""", headers = h)
-                "/sets" in u -> respond("""{"data":[{"code":"c21"},{"code":"ncc"},{"code":"lea"}]}""", headers = h)
+                "/sets" in u -> respond("""{"data":[{"code":"c21"},{"code":"ncc"},{"code":"lea"},{"code":"hob"}]}""", headers = h)
+                "/cards/hob/246" in u -> respond(card("Thranduil, the Elvenking", "hob", "246").replace("\"lang\"", "\"artist\":\"James Bousema\",\"lang\""), headers = h)
+                "/cards/hob/250" in u -> respond(card("Bilbo", "hob", "250").replace("\"lang\"", "\"artist\":\"Ana Ruiz\",\"lang\""), headers = h)
                 "/cards/ncc/15" in u -> respond(card("Damning Verdict", "ncc", "15"), headers = h)
                 "/cards/c21/263" in u -> respond(card("Sol Ring", "c21", "263"), headers = h)
                 "fuzzy=Lightning" in u -> respond(card("Lightning Bolt", "clu", "141"), headers = h)
@@ -75,6 +77,18 @@ class ScanScreenTest {
         FakeCamera.lines = emptyList(); Thread.sleep(900); FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"); wait("Ver lista · 1"); onNodeWithText("Ver lista · 1").performClick(); onNodeWithText("Guardar en…").performClick(); waitForIdle()
         onNodeWithText("Krenko").performClick(); onNodeWithText("Solo en el deck").performScrollTo().performClick(); onNodeWithText("Guardar 1 carta").performScrollTo().performClick(); waitForIdle(); Thread.sleep(700); s = saved()
         assertEquals(listOf("Krenko, Mob Boss", "Damning Verdict"), s.decks["k"]!!.cards.map { it.n }); assertEquals(4, s.cards.values.sumOf { it.q })
+    }
+
+    @Test fun specialCards() = runDesktopComposeUiTest(780, 1688) {
+        mock(); setContent { CompositionLocalProvider(LocalDensity provides Density(2f)) { App() } }
+        onNodeWithContentDescription("Escanear cartas").performClick(); Thread.sleep(500); waitForIdle()
+        fun wait(t: String) = try { waitUntil(timeoutMillis = 15_000) { onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() } } catch (e: Throwable) { shot("zz-falla"); throw AssertionError("no apareció: $t") }
+        val t0 = System.nanoTime(); FakeCamera.lines = cam("LEGENDARY CREATURE - ELF NOBLE", "R 0246", "HOB★EN JAMES BOUSEMA"); wait("Ver lista · 1"); println("ESPECIAL ms: " + (System.nanoTime() - t0) / 1_000_000)
+        onNodeWithText("Edición hob · HOB #246").assertExists(); assertTrue("\"f\":\"foil\"" in Files.read("escaneadas.json")!!)
+        Thread.sleep(2000); waitForIdle(); onNodeWithText("Ver lista · 1").assertExists(); onAllNodesWithText("Buscando", substring = true).assertCountEquals(0)
+        // otra especial encima, con el mismo renglón de arriba; y luego una normal
+        FakeCamera.lines = cam("LEGENDARY CREATURE - HOBBIT", "R 0250", "HOB • EN ANA RUIZ"); wait("Ver lista · 2"); onNodeWithText("Edición hob · HOB #250").assertExists()
+        FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"); wait("Ver lista · 3"); Thread.sleep(1000); waitForIdle(); onNodeWithText("Ver lista · 3").assertExists()
     }
 
     @Test fun deniedCamera() = runDesktopComposeUiTest(780, 1688) {

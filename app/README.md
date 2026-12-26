@@ -13,7 +13,7 @@ Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en 
 - **Commander**: aviso de reglas, elegir comandante, análisis (bracket, combos, curva, cambios sugeridos), ideas para completar, arma tu mazo por bracket, top de torneos y decks oficiales.
 - **Colección**: vista por colección, álbum de cada set, selección múltiple, corregir nombres e importar CSV de ManaBox, Moxfield o Archidekt.
 - **Compartir decks por enlace**, compatible con la web.
-- **Escáner rápido**: reconoce el nombre en el teléfono, deduce la edición con varias pistas y junta las cartas en una lista para guardarlas en la colección, en un deck o en ambos.
+- **Escáner rápido**: reconoce las cartas de marcos especiales por su código y número, y las demás por el nombre. Reconoce el nombre en el teléfono, deduce la edición con varias pistas y junta las cartas en una lista para guardarlas en la colección, en un deck o en ambos.
 - **Colecciones plegables** y **tokens por jugador** en el contador de vidas.
 - **Ya las tengo**: agrega a tu colección las cartas de un deck que no estaban registradas, de una en una o juntas.
 - **Vista del deck** con tres pestañas (Cartas, Análisis, Información), arte, costo, precio, − y + en cada carta, y orden por tipo, nombre, costo o precio.

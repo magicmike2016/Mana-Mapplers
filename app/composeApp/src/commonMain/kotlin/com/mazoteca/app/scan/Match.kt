@@ -10,6 +10,8 @@ data class Zone(val l: Float, val t: Float, val r: Float, val b: Float, val widt
 /** Leer dos franjas chicas es varias veces más rápido que leer la imagen completa. */
 fun nameZone(g: Guide): Zone { val w = g.r - g.l; val h = g.b - g.t; return Zone((g.l - w * .06f).coerceAtLeast(0f), (g.t - h * .06f).coerceAtLeast(0f), (g.r + w * .06f).coerceAtMost(1f), g.t + h * .2f, 960) }
 fun editionZone(g: Guide): Zone { val w = g.r - g.l; val h = g.b - g.t; return Zone((g.l - w * .06f).coerceAtLeast(0f), g.t + h * .82f, (g.r + w * .06f).coerceAtMost(1f), (g.b + h * .07f).coerceAtMost(1f), 1600) }
+/** Mitad de arriba: en muchas cartas especiales el nombre va más abajo, en dos renglones o con letras enormes. */
+fun upperZone(g: Guide): Zone { val n = nameZone(g); return Zone(n.l, n.t, n.r, g.t + (g.b - g.t) * .52f, 960) }
 fun wideZone(g: Guide) = Zone(0f, (g.t - .08f).coerceAtLeast(0f), 1f, (g.b + .1f).coerceAtMost(1f), 1280)
 
 /* ---------- nombres de todas las cartas, guardados en el teléfono ---------- */
@@ -95,7 +97,7 @@ fun pickPrint(prints: List<SfCard>, frames: List<List<String>>): Pick {
         if (u.contains("WIZ") || u.contains('©') || u.contains("COAST") || u.contains('™')) YEAR.findAll(u).lastOrNull()?.let { year.up(it.value.toInt()) }
         val t = stripLegal(u); if (t.isBlank()) continue
         val hits = HashSet<String>()
-        for (m in SET_LANG.findAll(t)) fixSet(m.groupValues[1], codes)?.let { hits += it }
+        setCodes(t, codes).forEach { hits += it.set }
         t.split(Regex("[^A-Z0-9]+")).filter { it.isNotEmpty() }.forEachIndexed { i, w ->
             for (c in codes) if (i < 2 && w == c && "ILLUS" !in t) hits += c else if (w.length in c.length + 2..c.length + 4 && w.startsWith(c) && LANG_END.matches(w.drop(c.length))) hits += c
         }
@@ -118,6 +120,20 @@ fun pickPrint(prints: List<SfCard>, frames: List<List<String>>): Pick {
     }
     val l = prints.map { it to score(it) }.sortedByDescending { it.second }
     return Pick(l.map { it.first }, l[0].second >= 4 && l[0].second - l[1].second >= 1)
+}
+
+private val PLAIN = setOf("the", "of", "and", "for", "with", "from", "into")
+/**
+ * ¿Lo que se leyó corresponde a esta carta? Sirve cuando el nombre no se entiende (letra decorada, otro idioma, otro título):
+ * basta el nombre, una palabra larga de él en cualquier parte de la carta, o el apellido del artista.
+ */
+fun confirms(c: SfCard, r: Reading): Boolean {
+    val names = listOfNotNull(c.name.split(" // ")[0], c.printed_name, c.flavor_name)
+    if (r.texts.any { t -> t.length >= 4 && names.any { similar(t, it) >= .6 } }) return true
+    val words = r.texts.flatMap { it.split(' ', ',', '-') }.map { letters(it) }.filter { it.length >= 4 }
+    if (names.flatMap { it.split(' ', ',', '-') }.map { letters(it) }.any { n -> n.length >= 5 && n !in PLAIN && words.any { similar(it, n) >= .8 } }) return true
+    val last = c.artist?.split(" & ")?.get(0)?.split(" ")?.last()?.let { letters(it) } ?: return false
+    return last.length >= 4 && r.bottom.flatMap { it.split(' ') }.map { letters(it) }.any { similar(it, last) >= .8 }
 }
 
 /* ---------- recorte y ampliación de las franjas (Android) ---------- */
