@@ -64,6 +64,10 @@
 #
 ##############################################################################
 
+# --- Mazoteca: desde Xcode, la parte de Kotlin siempre se compila en Release.
+# En Debug el escaner va mucho mas lento. Va aqui y no en el proyecto de Xcode para no chocar con tu firma.
+if [ -n "$XCODE_VERSION_ACTUAL" ] && [ -z "$KOTLIN_FRAMEWORK_BUILD_TYPE" ] ; then KOTLIN_FRAMEWORK_BUILD_TYPE=release ; export KOTLIN_FRAMEWORK_BUILD_TYPE ; fi
+
 # --- Mazoteca: en Mac se usa Java 17 (o 21) aunque haya una version mas nueva instalada,
 # porque esta version de Gradle no funciona con Java 25.
 if [ "$( uname )" = Darwin ] ; then
