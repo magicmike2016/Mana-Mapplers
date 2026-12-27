@@ -67,26 +67,38 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
     var saving by remember { mutableStateOf(false) }
     val known = remember { mutableStateMapOf<String, List<SfCard>>() }
     KeepScreenOn()
-    LaunchedEffect(Unit) {
+    // la librería no trae precios: llegan aparte y se ponen en la lista
+    LaunchedEffect(app.prices) { tray.fill { app.prices["${it.s}/${it.c}"] }; last?.let { l -> last = tray.items.firstOrNull { it.same(l) } ?: l } }
+    LaunchedEffect(app.library.lib) {
+        app.library.ready(); app.library.lib?.let { l -> sets = l.setCodes; if (names == null || nameIndex?.from !== l) withContext(Dispatchers.Default) { NameIndex(l.names, l) }.also { nameIndex = it; names = it } }
+        // mientras se descarga la librería, o si no se pudo, se usa lo de Scryfall
+        if (app.library.lib != null) return@LaunchedEffect
         if (names == null) Files.read("nombres.txt")?.let { t -> withContext(Dispatchers.Default) { NameIndex(t.split('\n')) }.also { nameIndex = it; names = it } }
         if (sets.isEmpty() || old("ediciones-t.txt")) runCatching { app.sf.setCodes() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { sets = it.toSet(); Files.write("ediciones.txt", it.joinToString(",")); Files.write("ediciones-t.txt", nowMs().toString()) }
         if (names == null || old("nombres-t.txt")) runCatching { app.sf.cardNames() }.getOrNull()?.takeIf { it.size > 0 }?.let { l ->
             withContext(Dispatchers.Default) { Files.write("nombres.txt", l.joinToString("\n")); Files.write("nombres-t.txt", nowMs().toString()); NameIndex(l) }.also { nameIndex = it; names = it } }
     }
-    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; hitAt = nowMs(); if (pending.isEmpty()) buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
-    val flow = remember { ScanFlow(scope, SfLookup(app.sf), ::nowMs,
+    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); app.refreshPrices(listOf(Card(c.name, c.set.uppercase(), c.set_name, c.collector_number))); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; hitAt = nowMs(); if (pending.isEmpty()) buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
+    val flow = remember { ScanFlow(scope, LibLookup({ app.library.lib }, SfLookup(app.sf)), ::nowMs,
         { n -> pending = n; if (n.isNotEmpty()) { hitAt = nowMs(); buzz.performHapticFeedback(HapticFeedbackType.LongPress) } },
         { h, ps -> if (ps.isNotEmpty()) known[h.card.name] = ps; add(h.card, h.lang, h.foil); if (pending == h.card.name) pending = "" },
         { d -> known[d.name] = d.prints; doubts = doubts + d; if (pending == d.name) pending = "" }, { msg = it }) }
     // lo que usa la cámara en su propio hilo
-    val eye = remember { object : Eye { val track = Tracker(::nowMs); override val quad get() = track.quad; override fun look(g: Gray) = track.look(g); override fun zones(framed: Boolean) = flow.zones(framed)
-        override fun read(lines: List<OcrLine>, framed: Boolean) = readCard(lines, CARD, sets, names, framed) } }
+    val eye = remember { object : Eye { val track = Tracker(::nowMs); override val quad get() = track.quad; 
+        @kotlin.concurrent.Volatile var still: Pair<Gray, Quad>? = null
+        override fun look(g: Gray): Boolean { val ok = track.look(g); val q = track.quad; if (ok) still = if (q != null) g to q else null; return ok }
+        override fun zones(framed: Boolean) = flow.zones(framed)
+        override fun read(lines: List<OcrLine>, framed: Boolean): Reading {
+            val r = readCard(lines, CARD, sets, names, framed); val l = app.library.lib ?: return r; val (g, q) = still ?: return r; val s = Looker.look(g, q)
+            // con el nombre bien leído basta ver cuál de sus dibujos es; si no, se busca entre todas las cartas
+            val a = if (r.card != null) l.among(r.card, s) else emptySet(); return if (a.isNotEmpty() && !r.loose && r.score >= .9) r.copy(alike = a) else l.find(s).let { r.copy(art = it, alike = if (it != null && r.card == null) it.prints else a) }
+        } } }
     val active = doubt == null && !list && !saving && edit == null
-    fun loadPrints(n: String) { if (known[n].isNullOrEmpty()) scope.launch { val l = ArrayList<SfCard>(); runCatching { app.sf.prints(n, true) { l += it } }; if (l.isNotEmpty()) known[n] = l } }
+    fun loadPrints(n: String) { if (known[n].isNullOrEmpty()) app.library.lib?.prints(n)?.takeIf { it.isNotEmpty() }?.let { known[n] = it } ?: scope.launch { val l = ArrayList<SfCard>(); runCatching { app.sf.prints(n, true) { l += it } }; if (l.isNotEmpty()) known[n] = l } }
     PlatformBack(enabled = list || doubt != null) { if (doubt != null) doubts = doubts.drop(1) else list = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        CameraReader(Modifier.fillMaxSize(), torch, active, eye, { cam = it }, { quad = it; flow.framed = it != null; flow.jumps = eye.track.jumps }) { if (active) flow.onReading(it) }
+        CameraReader(Modifier.fillMaxSize(), torch, active, eye, { cam = it }, { quad = it; flow.framed = it != null }) { if (active) flow.onReading(it) }
         // contorno de la carta, que la sigue; se pone verde al reconocerla
         val q = quad; val shown by animateFloatAsState(if (q != null && active) 1f else 0f, tween(140)); var lastQ by remember { mutableStateOf<Quad?>(null) }; if (q != null) lastQ = q
         val got by animateColorAsState(if (hitAt > 0 && nowMs() - hitAt < 700) Ink.ok else Ink.acc, tween(150))
@@ -146,6 +158,7 @@ private fun flip(i: ScanItem): ScanItem { val l = i.fins; val n = l[(l.indexOf(i
 @Composable
 private fun Editions(app: AppState, prints: List<SfCard>, on: ScanItem?, onPick: (SfCard) -> Unit) {
     var q by remember { mutableStateOf("") }; val t = keyOf(q)
+    LaunchedEffect(prints) { if (prints.isNotEmpty() && prints.all { it.prices.usd == null && it.prices.usd_foil == null }) app.refreshPrices(prints.take(75).map { Card(it.name, it.set.uppercase(), it.set_name, it.collector_number) }) }
     if (prints.size > 6) OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), placeholder = { Text("Filtrar ediciones") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, keyboardOptions = DoneKey)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
         items(prints.filter { t.isEmpty() || t in keyOf("${it.set_name} ${it.set} #${it.collector_number} ${it.released_at?.take(4)}") }) { c ->
@@ -153,7 +166,7 @@ private fun Editions(app: AppState, prints: List<SfCard>, on: ScanItem?, onPick:
             Column(Modifier.width(138.dp).clip(RoundedCornerShape(12.dp)).clickable(onClickLabel = "Elegir") { onPick(c) }) {
                 CardPic(c.img("normal") ?: c.img("small"), c.name, Modifier.fillMaxWidth().then(if (sel) Modifier.border(3.dp, Ink.acc, CardShape) else Modifier))
                 Text(c.set_name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                Status("${c.set.uppercase()} #${c.collector_number}" + (c.released_at?.take(4)?.let { " · $it" } ?: "")); app.mxn((c.prices.usd ?: c.prices.usd_foil)?.toDoubleOrNull())?.let { Status(it) }
+                Status("${c.set.uppercase()} #${c.collector_number}" + (c.released_at?.take(4)?.let { " · $it" } ?: "")); app.mxn((c.prices.usd ?: c.prices.usd_foil)?.toDoubleOrNull() ?: app.prices[c.set.uppercase() + "/" + c.collector_number]?.let { it.u ?: it.f ?: it.e })?.let { Status(it) }
             }
         }
     }

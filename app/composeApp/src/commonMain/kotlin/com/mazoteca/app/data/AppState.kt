@@ -1,6 +1,7 @@
 package com.mazoteca.app.data
 
 import androidx.compose.runtime.*
+import com.mazoteca.app.scan.LibraryStore
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
@@ -15,6 +16,8 @@ import kotlinx.serialization.json.*
 class AppState(val scope: CoroutineScope, http: HttpClient) {
     val sf = Scryfall(http)
     val oracle = Oracle(http, sf)
+    /** Cartas y dibujos guardados en el teléfono. */
+    val library = LibraryStore(scope, http)
     /** Con cartas seleccionadas se esconde el botón de escanear. */
     var selecting by mutableStateOf(false)
     /** Nombres de cartas que no están en tu colección ni en tus decks (álbum, ideas, torneos). */
@@ -30,6 +33,9 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
         private set
     var fx by mutableStateOf<Double?>(Files.read("fx.txt")?.toDoubleOrNull())
         private set
+    /** Precios guardados día con día. */
+    var log by mutableStateOf(loadLog())
+        private set
     var priceMsg by mutableStateOf<String?>(null)
         private set
     var toast by mutableStateOf<Toast?>(null)
@@ -44,6 +50,10 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
     data class Toast(val text: String, val canUndo: Boolean, val id: Long = nowMs())
 
     private fun load(): Store = Files.read(account?.file ?: "mazoteca.json")?.let { runCatching { json.decodeFromString(Store.serializer(), it) }.getOrNull() } ?: Store()
+    private fun loadLog(): PriceLog = Files.read("precios-dia-" + (account?.file ?: "mazoteca.json"))?.let { runCatching { json.decodeFromString(PriceLog.serializer(), it) }.getOrNull() } ?: PriceLog()
+    private suspend fun writeLog() { val r = fx ?: return; val f = "precios-dia-$file"
+        val own = LinkedHashMap<String, Pair<Double, Int>>(); for (c in store.cards.values) usd(c)?.let { u -> val k = logKey(c); own[k] = u to (own[k]?.second ?: 0) + c.q }
+        val old = log; val n = withContext(Dispatchers.Default) { old.record(today(), own, r) }; if (n != old && f == "precios-dia-$file") { log = n; withContext(Dispatchers.Default) { Files.write(f, json.encodeToString(PriceLog.serializer(), n)) } } }
     private fun loadPrices(): Map<String, Price> = Files.read("precios.json")?.let { runCatching { json.decodeFromString(MapSerializer(String.serializer(), Price.serializer()), it) }.getOrNull() } ?: emptyMap()
 
     /** Cambia la colección, guarda y ofrece deshacer. */
@@ -66,7 +76,7 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
     fun open(a: Account?) {
         if (saveJob?.isActive == true) save()
         account = a; Files.write("cuenta.json", if (a == null) "" else json.encodeToString(Account.serializer(), a))
-        undo = null; toast = null; store = load(); refreshPrices()
+        undo = null; toast = null; store = load(); log = loadLog(); refreshPrices()
     }
     fun rename(email: String) { account = account?.copy(email = email)?.also { Files.write("cuenta.json", json.encodeToString(Account.serializer(), it)) } }
     /** Reemplaza la colección con la que llegó de Drive (o de la cuenta anterior). */
@@ -120,7 +130,7 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
             if (fx == null || (Files.read("fx-t.txt")?.toLongOrNull() ?: 0) < now - day) {
                 sf.usdToMxn()?.let { fx = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", now.toString()) }
             }
-            if (need.isEmpty()) { priceMsg = null; return@launch }
+            if (need.isEmpty()) { priceMsg = null; writeLog(); return@launch }
             try {
                 val ids = need.values.map { c -> if (c.s.isNotEmpty() && c.c.isNotEmpty()) buildJsonObject { put("set", c.s.lowercase()); put("collector_number", c.c) } else buildJsonObject { put("name", c.n.split(" // ")[0]) } }
                 val got = withContext(Dispatchers.Default) { sf.collection(ids) }
@@ -133,7 +143,7 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
                     if ((p[nk]?.t ?: 0) < now) p[nk] = pr
                 }
                 for ((k, _) in need) if (k !in p || p[k]!!.t < now) p[k] = (p[k] ?: Price()).let { it.copy(t = now, ty = it.ty ?: "") }
-                prices = p; priceMsg = null
+                prices = p; priceMsg = null; writeLog()
                 // cartas que se agregaron mientras se consultaba
                 if (priceAgain) scope.launch { priceJob?.join(); if (priceAgain) refreshPrices() }
                 withContext(Dispatchers.Default) { Files.write("precios.json", json.encodeToString(MapSerializer(String.serializer(), Price.serializer()), p)); Files.write("precios-ok.txt", now.toString()) }
@@ -147,7 +157,9 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
     fun remember(sc: SfCard) {
         fun d(s: String?) = s?.toDoubleOrNull()
         val pr = Price(d(sc.prices.usd), d(sc.prices.usd_foil), d(sc.prices.usd_etched), sc.img("small"), nowMs(), mainType(sc.type_line ?: sc.card_faces?.firstOrNull()?.type_line ?: ""))
-        val nk = "n:" + keyOf(sc.name)
+        val nk = "n:" + keyOf(sc.name); val k = "${sc.set.uppercase()}/${sc.collector_number}"
+        // de la librería llega sin precio: se conserva el que había y se pide el de hoy
+        if (pr.u == null && pr.f == null && pr.e == null) { val old = prices[k]; val n = old?.copy(i = old.i ?: pr.i, ty = old.ty ?: pr.ty) ?: pr.copy(t = 0); if (n != old) prices = prices + (k to n) + (if (prices[nk]?.i == null) mapOf(nk to pr.copy(t = 0)) else emptyMap()); return }
         prices = prices + ("${sc.set.uppercase()}/${sc.collector_number}" to pr) + (if (prices[nk]?.i == null) mapOf(nk to pr) else emptyMap())
     }
 }

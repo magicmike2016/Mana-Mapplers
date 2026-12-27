@@ -25,9 +25,12 @@ actual object Files {
         @Suppress("CAST_NEVER_SUCCEEDS")
         (text as NSString).writeToFile("${dir()}/$name", true, NSUTF8StringEncoding, null)
     }
+    actual fun readBytes(name: String): ByteArray? = NSData.dataWithContentsOfFile("${dir()}/$name")?.toBytes()
+    actual fun writeBytes(name: String, b: ByteArray) { b.data().writeToFile("${dir()}/$name", true) }
 }
 
 actual fun nowMs(): Long = (NSDate().timeIntervalSince1970 * 1000).toLong()
+actual fun zoneOffsetMs(at: Long): Long = NSTimeZone.localTimeZone.secondsFromGMTForDate(NSDate.dateWithTimeIntervalSince1970(at / 1000.0)) * 1000L
 
 private fun present(items: List<Any>) {
     val vc = UIActivityViewController(items, null)

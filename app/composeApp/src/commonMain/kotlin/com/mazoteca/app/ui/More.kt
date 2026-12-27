@@ -39,6 +39,16 @@ fun MoreScreen(app: AppState, nav: Nav) {
         Card(Modifier.fillMaxWidth().clickable { nav.go(Route.Import) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) {
             Column(Modifier.padding(16.dp)) { Text("Importar y respaldo", fontWeight = FontWeight.Bold, fontSize = 18.sp); Status("Archivo CSV, lista pegada, deck compartido o respaldo") }
         }
+        listOf(Triple(Route.Prices, "Precios en el tiempo", "Cuánto vale tu colección y qué cartas suben o bajan"), Triple(Route.History, "Historial de partidas", "Quién gana, con qué comandante y cuánto duran")).forEach { (k, t, s) ->
+            Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
+        }
+        val lib = app.library; val li = lib.info
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) {
+            Text("Librería del escáner", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Status(if (li == null) "Se guarda en tu teléfono para reconocer cartas por su dibujo y sin internet. Pesa unos 4 MB." else "${li.prints / 1000} mil ediciones · ${li.size / 100_000 / 10.0} MB · versión del ${li.date.split('-').let { d -> d.reversed().joinToString("/") }}. Se actualiza sola cada semana.")
+            if (lib.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp), color = Ink.acc, trackColor = Ink.line)
+            else { if (lib.failed) Status("No se pudo descargar. Revisa tu internet.", Ink.hot); TextButton(onClick = { lib.check(true) }, contentPadding = PaddingValues(0.dp)) { Text(if (li == null) "Descargar ahora" else "Buscar actualización", color = Ink.acc) } }
+        } }
         Spacer(Modifier.height(12.dp))
         Status("Datos e imágenes de cartas: Scryfall. Combos: Commander Spellbook. Decks de torneo: TopDeck.gg. Mazoteca es contenido de fans no oficial permitido por la Fan Content Policy; no está aprobado por Wizards of the Coast.")
     }

@@ -40,6 +40,8 @@ sealed interface Route {
     }
     data class AddCard(val name: String = "", val editId: String? = null) : Route
     data object Import : Route
+    data object Prices : Route
+    data object History : Route
     data class Scan(val deck: String? = null) : Route
     data class List(val kind: String) : Route
     data class DeckAdd(val id: String) : Route
@@ -65,9 +67,9 @@ fun App() {
     val app = remember { AppState(scope, http) }
     var tab by remember { mutableStateOf(Tab.Inicio) }
     val stack = remember { mutableStateListOf<Route>() }
-    LaunchedEffect(Unit) { app.refreshPrices() }
+    LaunchedEffect(Unit) { app.refreshPrices(); delay(4000); if (app.library.info != null) app.library.check() }
     // al abrir o volver a la app se revisa si hay cambios hechos en otro lado
-    OnResume { app.sync.soon() }
+    OnResume { app.sync.soon(); app.refreshPrices() }
 
     // cada pantalla recuerda su búsqueda y hasta dónde bajaste mientras siga abierta
     val holder = rememberSaveableStateHolder(); val ids = remember { mutableStateListOf<Int>() }; val seq = remember { intArrayOf(0) }
@@ -105,7 +107,7 @@ fun App() {
                         Tab.Inicio -> HomeScreen(app, nav)
                         Tab.Coleccion -> CollectionScreen(app, nav)
                         Tab.Decks -> DecksScreen(app, nav)
-                        Tab.Vidas -> LifeScreen(app, onExit = { tab = Tab.Inicio })
+                        Tab.Vidas -> LifeScreen(app, onHistory = { go(Route.History) }, onExit = { tab = Tab.Inicio })
                         Tab.Mas -> MoreScreen(app, nav)
                     }
                     is Route.DeckView -> DeckScreen(app, nav, top)
@@ -125,6 +127,8 @@ fun App() {
                     is Route.CardView -> CardScreen(app, nav, top)
                     is Route.AddCard -> AddCardScreen(app, nav, top)
                     Route.Import -> ImportScreen(app, nav)
+                    Route.Prices -> PricesScreen(app, nav)
+                    Route.History -> com.mazoteca.app.life.MatchesScreen(nav)
                     is Route.Scan -> com.mazoteca.app.scan.ScanScreen(app, nav, top.deck)
                     is Route.List -> ListScreen(app, nav, top.kind)
                 } }

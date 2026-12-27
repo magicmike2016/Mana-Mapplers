@@ -58,7 +58,9 @@ data class Player(
 )
 
 @Serializable
-data class LifeGame(val start: Int = 40, val players: List<Player> = emptyList(), val deaths: Map<Int, String> = emptyMap())
+data class LifeGame(val start: Int = 40, val players: List<Player> = emptyList(), val deaths: Map<Int, String> = emptyMap(),
+    /** Cuándo empezó, y si ya se guardó en el historial. */
+    val at: Long = 0, val done: Boolean = false)
 
 /** Marcas y fichas que puede tener un jugador. [one]: solo un jugador a la vez; [max] 1 es de sí o no. */
 data class TokenKind(val id: String, val icon: String, val name: String, val note: String, val max: Int = 99, val one: Boolean = false)
@@ -95,11 +97,16 @@ private fun saveGame(g: LifeGame) = Files.write("vidas.json", json.encodeToStrin
 fun newGame(n: Int, start: Int, old: List<Player>) = LifeGame(start, (0 until n).map { i ->
     val o = old.getOrNull(i)
     Player(o?.name ?: "Jugador ${i + 1}", start, commander = o?.commander, art = o?.art, artist = o?.artist, color = o?.color ?: i)
-})
+}, at = nowMs())
 
 @Composable
-fun LifeScreen(app: AppState, onExit: () -> Unit) {
-    var game by remember { mutableStateOf(loadGame()) }
+fun LifeScreen(app: AppState, onHistory: () -> Unit, onExit: () -> Unit) {
+    val saved = remember { loadGame() }
+    var game by remember { mutableStateOf(saved?.takeIf { !it.done }) }
+    /** La que se acaba de guardar: la siguiente empieza con los mismos jugadores. */
+    var before by remember { mutableStateOf(saved?.takeIf { it.done }) }
+    var ending by remember { mutableStateOf(false) }
+    var asked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var counters by remember { mutableStateOf<Int?>(null) }
@@ -121,7 +128,11 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
     val g = game
     // atrás no saca de la partida: abre el menú para reiniciar, regresar o salir
     PlatformBack(enabled = true) { if (game == null) { if (last != null) { game = last; last = null } else onExit() } else menu = !menu }
-    if (g == null) { Setup(app, last, onExit) { set(it) }; return }
+    if (g == null) { Setup(app, last ?: before, onHistory, onExit) { set(it) }; return }
+    val left = g.players.count { it.deadBy() == null }
+    // si solo queda uno, se pregunta una vez; antes se da tiempo a leer la frase o corregir
+    LaunchedEffect(left, g.at) { if (left == 1 && g.players.size > 1 && asked != g.at) { delay(3000); asked = g.at; ending = true } }
+    if (ending) FinishSheet(g, { ending = false }) { w -> ending = false; Matches.add(g.toMatch(w, nowMs())); saveGame(g.copy(done = true)); before = g; last = null; game = null; app.toast = AppState.Toast("Partida guardada en el historial.", false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Table(g.players.size) { i, rot ->
             PlayerPanel(g.players[i], g.deaths[i], rot,
@@ -145,9 +156,11 @@ fun LifeScreen(app: AppState, onExit: () -> Unit) {
             Secondary("Dado y moneda", Modifier.weight(1f)) { menu = false; rollNow = false; dice = true }
             Secondary("Reiniciar vidas", Modifier.weight(1f)) { menu = false; set(newGame(g.players.size, g.start, g.players)) }
         }
+        Primary("Terminar partida", Modifier.fillMaxWidth()) { menu = false; ending = true }
         Secondary("Nueva partida (jugadores y comandantes)", Modifier.fillMaxWidth()) { menu = false; last = g; game = null }
         Secondary("Salir al menú principal", Modifier.fillMaxWidth()) { menu = false; onExit() }
-        Primary("Seguir jugando", Modifier.fillMaxWidth()) { menu = false }
+        Secondary("Historial de partidas", Modifier.fillMaxWidth()) { menu = false; onHistory() }
+        Secondary("Seguir jugando", Modifier.fillMaxWidth()) { menu = false }
         Status("La partida se guarda sola; si sales, sigue aquí cuando regreses.")
     }
     editing?.let { i -> PlayerEditor(app, g.players[i], { editing = null }) { p -> set(g.copy(players = g.players.toMutableList().also { it[i] = p })); editing = null } }
@@ -296,7 +309,7 @@ fun TokensSheet(g: LifeGame, i: Int, onClose: () -> Unit, onSet: (LifeGame) -> U
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame) -> Unit) {
+fun Setup(app: AppState, old: LifeGame?, onHistory: () -> Unit, onExit: () -> Unit, onStart: (LifeGame) -> Unit) {
     var n by remember { mutableStateOf(old?.players?.size ?: 4) }
     var start by remember { mutableStateOf(old?.start ?: 40) }
     var ps by remember { mutableStateOf(newGame(6, 40, old?.players ?: emptyList()).players) }; var edit by remember { mutableStateOf<Int?>(null) }
@@ -304,7 +317,7 @@ fun Setup(app: AppState, old: LifeGame?, onExit: () -> Unit, onStart: (LifeGame)
     Column(Modifier.fillMaxSize().background(Ink.bg).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Contador de vidas", fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
-            TextButton(onClick = onExit) { Text("Salir") }
+            TextButton(onClick = onHistory) { Text("Historial") }; TextButton(onClick = onExit) { Text("Salir") }
         }
         Text("Jugadores", fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (1..6).forEach { Pill("$it", n == it) { n = it } } }

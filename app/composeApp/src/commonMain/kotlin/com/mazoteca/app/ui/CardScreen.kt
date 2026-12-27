@@ -109,6 +109,7 @@ private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Bo
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(12.dp)) { Status(l); Text(app.mxn(v) ?: "—", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
                 }
             }
+            first?.let { CardPrices(app, it) }
             if (lang != "en" && info != null) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Ink.surface).padding(4.dp)) {
                     listOf(false to "Original", true to "Traducir al ${langName(lang).lowercase()}").forEach { (v, l) ->

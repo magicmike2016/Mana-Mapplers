@@ -13,9 +13,12 @@ actual object Files {
         val f = File(AndroidCtx.app.filesDir, name); val tmp = File(AndroidCtx.app.filesDir, "$name.tmp")
         tmp.writeText(text); if (!tmp.renameTo(f)) { f.writeText(text); tmp.delete() }
     }
+    actual fun readBytes(name: String): ByteArray? = try { File(AndroidCtx.app.filesDir, name).takeIf { it.exists() }?.readBytes() } catch (e: Exception) { null }
+    actual fun writeBytes(name: String, b: ByteArray) { val f = File(AndroidCtx.app.filesDir, name); val tmp = File(AndroidCtx.app.filesDir, "$name.tmp"); tmp.writeBytes(b); if (!tmp.renameTo(f)) { f.writeBytes(b); tmp.delete() } }
 }
 
 actual fun nowMs(): Long = System.currentTimeMillis()
+actual fun zoneOffsetMs(at: Long): Long = java.util.TimeZone.getDefault().getOffset(at).toLong()
 
 actual fun shareText(title: String, text: String) {
     val a = AndroidCtx.activity ?: return

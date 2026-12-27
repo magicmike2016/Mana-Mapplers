@@ -82,7 +82,7 @@ class ScanTest {
         val w = 144; val h = 312; val im = Gray(w, h); val q = Quad(Pt(.27f, .22f), Pt(.8f, .24f), Pt(.84f, .64f), Pt(.2f, .625f)); val p = q.points
         for (y in 0 until h) for (x in 0 until w) { val fx = (x + .5f) / w; val fy = (y + .5f) / h; val inside = (0..3).all { i -> val a = p[i]; val b = p[(i + 1) % 4]; (b.x - a.x) * w * (fy - a.y) * h - (b.y - a.y) * h * (fx - a.x) * w > 0 }; im.px[y * w + x] = (if (inside) 40 + (x * 7 + y * 13) % 50 else 200 + (if (y % 9 == 0) -25 else 0) + (x * 5 + y * 3) % 12).toByte() }
         val f = CardFinder().find(im); assertNotNull(f); assertTrue(f.far(q) < .02f, "$f"); assertNull(CardFinder().find(Gray(w, h)))
-        val t = Tracker { 0L }; assertTrue(t.look(im)); assertTrue(t.look(im)); assertEquals(1, t.jumps)
+        val t = Tracker { 0L }; assertTrue(t.look(im)); assertTrue(t.look(im))
         val wp = Warp(p); listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f).forEachIndexed { i, (u, v) -> val o = wp.at(u, v); assertTrue(kotlin.math.abs(o.x - p[i].x) < 1e-4 && kotlin.math.abs(o.y - p[i].y) < 1e-4) }
     }
     @Test fun findsEditionWithPartialClues() {

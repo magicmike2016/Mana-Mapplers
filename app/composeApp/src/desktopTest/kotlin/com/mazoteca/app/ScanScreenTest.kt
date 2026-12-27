@@ -78,7 +78,7 @@ class ScanScreenTest {
         var s = saved(); val d = s.decks.values.first { it.name == "Nuevo" }; assertEquals(mapOf("Damning Verdict" to 2, "Sol Ring" to 2), d.cards.associate { it.n to it.q })
         assertEquals(setOf("Damning Verdict|NCC|15||2|LP", "Sol Ring|C21|263|foil|1|null", "Sol Ring|C21|263||1|null"), s.cards.values.map { "${it.n}|${it.s}|${it.c}|${it.f}|${it.q}|${it.cond}" }.toSet())
         // a un deck que ya existe, solo en el deck
-        FakeCamera.lines = emptyList(); Thread.sleep(900); FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"); wait("Ver lista · 1"); onNodeWithText("Ver lista · 1").performClick(); onNodeWithText("Guardar en…").performClick(); waitForIdle()
+        FakeCamera.lines = emptyList(); repeat(40) { mainClock.advanceTimeBy(48); Thread.sleep(40) }; FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"); wait("Ver lista · 1"); onNodeWithText("Ver lista · 1").performClick(); onNodeWithText("Guardar en…").performClick(); waitForIdle()
         onNodeWithText("Krenko").performClick(); onNodeWithText("Solo en el deck").performScrollTo().performClick(); onNodeWithText("Guardar 1 carta").performScrollTo().performClick(); waitForIdle(); Thread.sleep(700); s = saved()
         assertEquals(listOf("Krenko, Mob Boss", "Damning Verdict"), s.decks["k"]!!.cards.map { it.n }); assertEquals(4, s.cards.values.sumOf { it.q })
     }

@@ -10,8 +10,11 @@ object DesktopDir { var dir = File(System.getProperty("java.io.tmpdir"), "mazote
 actual object Files {
     actual fun read(name: String): String? = File(DesktopDir.dir, name).takeIf { it.exists() }?.readText()
     actual fun write(name: String, text: String) { File(DesktopDir.dir, name).writeText(text) }
+    actual fun readBytes(name: String): ByteArray? = File(DesktopDir.dir, name).takeIf { it.exists() }?.readBytes()
+    actual fun writeBytes(name: String, b: ByteArray) { File(DesktopDir.dir, name).writeBytes(b) }
 }
 actual fun nowMs(): Long = System.currentTimeMillis()
+actual fun zoneOffsetMs(at: Long): Long = java.util.TimeZone.getDefault().getOffset(at).toLong()
 actual fun shareText(title: String, text: String) { println("COMPARTIR $title\n$text") }
 actual fun shareFile(fileName: String, mime: String, text: String) { File(DesktopDir.dir, fileName).writeText(text) }
 /** Las pruebas ponen aquí un Scryfall de mentira. */

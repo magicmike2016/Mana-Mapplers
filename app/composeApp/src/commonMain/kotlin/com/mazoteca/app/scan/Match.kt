@@ -21,7 +21,7 @@ val OPEN_VIEW = Zone(0f, .05f, 1f, .78f, 1300)
 data class NameHit(val name: String, val score: Double)
 
 /** Reconoce el nombre sin internet, aunque la cámara se equivoque en alguna letra. */
-class NameIndex(names: List<String>) {
+class NameIndex(names: List<String>, val from: Library? = null) {
     private class Ints { var a = IntArray(4); var n = 0; fun add(v: Int) { if (n == a.size) a = a.copyOf(n * 2); a[n++] = v } }
     private val full = ArrayList<String>(); private val keys = ArrayList<String>()
     private val exact = HashMap<String, String>(names.size * 2)

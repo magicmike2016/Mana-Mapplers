@@ -17,7 +17,11 @@ data class Reading(val name: String? = null, val set: String? = null, val num: S
     /** Tipos leídos a media carta: sirven para descartar un nombre mal leído. */
     val types: Set<String> = emptySet(),
     /** El nombre pudo quedar a medias: hace falta confirmarlo. */
-    val loose: Boolean = false) {
+    val loose: Boolean = false,
+    /** Lo que dice el dibujo, si es claro. */
+    val art: Art? = null,
+    /** Ediciones de [card] que llevan ese dibujo: "HOB/193". */
+    val alike: Set<String> = emptySet()) {
     val print: String? get() = if (set != null && num != null) "$set/$num" else null
 }
 

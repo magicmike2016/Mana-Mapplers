@@ -29,6 +29,8 @@ class Tray {
     fun set(l: List<ScanItem>) { items = l; Files.write("escaneadas.json", json.encodeToString(ListSerializer(ScanItem.serializer()), l)) }
     /** Las nuevas van arriba; una igual solo suma copias. */
     fun add(i: ScanItem) { val o = items.firstOrNull { it.same(i) }; set(listOf(if (o != null) o.copy(q = o.q + i.q) else i) + items.filter { it !== o }) }
+    /** Pone los precios que van llegando. */
+    fun fill(f: (ScanItem) -> Price?) { val l = items.map { i -> val p = f(i); if (p == null || (p.u == null && p.f == null && p.e == null)) i else i.copy(usd = p.u?.toString(), foil = p.f?.toString(), etched = p.e?.toString()) }; if (l != items) set(l) }
     fun change(at: Int, i: ScanItem?) {
         val l = items.toMutableList(); if (at !in l.indices) return
         l.removeAt(at)

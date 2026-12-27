@@ -4,9 +4,13 @@ package com.mazoteca.app.data
 expect object Files {
     fun read(name: String): String?
     fun write(name: String, text: String)
+    fun readBytes(name: String): ByteArray?
+    fun writeBytes(name: String, b: ByteArray)
 }
 
 expect fun nowMs(): Long
+/** Diferencia de la hora local con la universal en ese momento. */
+expect fun zoneOffsetMs(at: Long): Long
 
 /** Compartir texto con el menú del sistema (WhatsApp, correo, etc.). */
 expect fun shareText(title: String, text: String)

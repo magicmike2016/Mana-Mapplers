@@ -1,0 +1,28 @@
+# Cada domingo arma la librería del escáner con las cartas nuevas y la deja en la rama "libreria".
+# Esa rama siempre tiene un solo commit, para que el repositorio no crezca cada semana.
+name: Librería del escáner
+on:
+  schedule: [{ cron: '23 11 * * 0' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: libreria
+jobs:
+  libreria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install numpy pillow requests
+      - name: Traer la versión anterior
+        run: |
+          mkdir -p salida
+          if git fetch --depth 1 origin libreria; then git --work-tree=salida checkout FETCH_HEAD -- . ; git reset -q; fi
+      - run: python tools/libreria.py salida
+      - name: Publicar
+        run: |
+          cd salida && rm -rf .git && git init -q -b libreria && git add huellas.bin libreria.bin manifest.json
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Librería del $(date +%F)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" libreria

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,15 +24,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mazoteca.app.*
 import com.mazoteca.app.data.*
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(app: AppState, nav: Nav) {
-    val x = app.x
+    val x = app.x; var q by rememberSaveable { mutableStateOf("") }
+    PlatformBack(enabled = q.isNotEmpty()) { q = "" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Mazoteca", fontSize = 32.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = { nav.go(Route.AddCard()) }) { Text("+ Cartas") }
         }
+        SearchField(q) { if (q.isEmpty() && it.isNotEmpty()) app.scope.launch { app.library.ready() }; q = it }
+        if (q.isNotEmpty()) { SearchResults(app, nav, q); Spacer(Modifier.height(96.dp)); return@Column }
         if (x.decks.isEmpty() && x.own.isEmpty()) {
             Spacer(Modifier.height(30.dp))
             Text("Empieza agregando tus cartas o pegando la lista de un deck.", color = Ink.mut)
@@ -63,6 +68,8 @@ fun HomeScreen(app: AppState, nav: Nav) {
             Pill("Faltantes ${x.missing(false).size}") { nav.go(Route.List("faltantes")) }
             Pill("Dobles ${x.doubles().size}") { nav.go(Route.List("dobles")) }
         }
+        app.collectionValue()?.let { v -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Ink.surface).clickable { nav.go(Route.Prices) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Status("Tu colección vale"); Text(money(v), fontSize = 20.sp, fontWeight = FontWeight.Black) }; Text((app.trend() ?: "Ver precios") + " ›", color = Ink.acc, fontSize = 14.sp, fontWeight = FontWeight.Bold) } }
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Primary("Arma tu mazo", Modifier.weight(1f)) { nav.go(Route.Build) }
             Secondary("Ideas", Modifier.weight(1f)) { nav.go(Route.Ideas) }
