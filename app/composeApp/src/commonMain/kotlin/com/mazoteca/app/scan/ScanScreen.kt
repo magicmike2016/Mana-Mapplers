@@ -1,5 +1,9 @@
 package com.mazoteca.app.scan
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -40,6 +44,9 @@ private fun old(f: String) = (Files.read(f)?.toLongOrNull() ?: 0) < nowMs() - WE
 /** Se arma una vez y queda en memoria mientras la app esté abierta. */
 private var nameIndex: NameIndex? = null
 
+/** Las posiciones de lo leído ya vienen respecto a la carta. */
+private val CARD = Guide(0f, 0f, 1f, 1f)
+
 @Composable
 fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
     val scope = rememberCoroutineScope(); val buzz = LocalHapticFeedback.current
@@ -51,7 +58,10 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
     var msg by remember { mutableStateOf<String?>(null) }
     var foil by remember { mutableStateOf(false) }
     var last by remember { mutableStateOf<ScanItem?>(null) }
-    var doubt by remember { mutableStateOf<Doubt?>(null) }
+    var doubts by remember { mutableStateOf<List<Doubt>>(emptyList()) }; val doubt = doubts.firstOrNull()
+    var pending by remember { mutableStateOf("") }
+    var quad by remember { mutableStateOf<Quad?>(null) }
+    var hitAt by remember { mutableStateOf(0L) }
     var list by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -63,27 +73,34 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
         if (names == null || old("nombres-t.txt")) runCatching { app.sf.cardNames() }.getOrNull()?.takeIf { it.size > 0 }?.let { l ->
             withContext(Dispatchers.Default) { Files.write("nombres.txt", l.joinToString("\n")); Files.write("nombres-t.txt", nowMs().toString()); NameIndex(l) }.also { nameIndex = it; names = it } }
     }
-    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
-    val flow = remember { ScanFlow(scope, SfLookup(app.sf), ::nowMs, { h, ps -> if (ps.isNotEmpty()) known[h.card.name] = ps; add(h.card, h.lang, h.foil) }, { d -> known[d.name] = d.prints; doubt = d }, { msg = it }) }
+    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; hitAt = nowMs(); if (pending.isEmpty()) buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
+    val flow = remember { ScanFlow(scope, SfLookup(app.sf), ::nowMs,
+        { n -> pending = n; if (n.isNotEmpty()) { hitAt = nowMs(); buzz.performHapticFeedback(HapticFeedbackType.LongPress) } },
+        { h, ps -> if (ps.isNotEmpty()) known[h.card.name] = ps; add(h.card, h.lang, h.foil); if (pending == h.card.name) pending = "" },
+        { d -> known[d.name] = d.prints; doubts = doubts + d; if (pending == d.name) pending = "" }, { msg = it }) }
+    // lo que usa la cámara en su propio hilo
+    val eye = remember { object : Eye { val track = Tracker(::nowMs); override val quad get() = track.quad; override fun look(g: Gray) = track.look(g); override fun zones(framed: Boolean) = flow.zones(framed)
+        override fun read(lines: List<OcrLine>, framed: Boolean) = readCard(lines, CARD, sets, names, framed) } }
     val active = doubt == null && !list && !saving && edit == null
     fun loadPrints(n: String) { if (known[n].isNullOrEmpty()) scope.launch { val l = ArrayList<SfCard>(); runCatching { app.sf.prints(n, true) { l += it } }; if (l.isNotEmpty()) known[n] = l } }
-    PlatformBack(enabled = list || doubt != null) { if (doubt != null) doubt = null else list = false }
+    PlatformBack(enabled = list || doubt != null) { if (doubt != null) doubts = doubts.drop(1) else list = false }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            // Marco del tamaño de una carta, arriba para dejar lugar al panel
-            val cw = minOf(maxWidth * .88f, (maxHeight * .6f) * (63f / 88f)); val ch = cw * (88f / 63f); val top = maxHeight * .1f + 8.dp
-            val g = Guide(((maxWidth - cw) / 2 / maxWidth), top / maxHeight, ((maxWidth + cw) / 2 / maxWidth), (top + ch) / maxHeight)
-            CameraReader(Modifier.fillMaxSize(), torch, g, active, { flow.zones(g) }, { cam = it }, { readCard(it, g, sets, names) }) { if (active) flow.onReading(it) }
-            if (cam == CamState.On) Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                drawRect(Color.Black.copy(alpha = .45f))
-                val o = Offset(size.width * g.l, size.height * g.t); val s = Size(size.width * (g.r - g.l), size.height * (g.b - g.t)); val rad = CornerRadius(14.dp.toPx())
-                drawRoundRect(Color.Transparent, o, s, rad, blendMode = BlendMode.Clear)
-                drawRoundRect(if (msg != null) Ink.hot else Ink.acc, o, s, rad, style = Stroke(3.dp.toPx()))
-            }
-            if (cam == CamState.On && doubt == null && (msg != null || last == null)) Text(msg ?: "Pon la carta dentro del marco", maxLines = 2, overflow = TextOverflow.Ellipsis, color = Color.White, textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.TopCenter).offset(y = top + ch * .42f).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(.65f)).padding(horizontal = 14.dp, vertical = 8.dp))
+        CameraReader(Modifier.fillMaxSize(), torch, active, eye, { cam = it }, { quad = it; flow.framed = it != null; flow.jumps = eye.track.jumps }) { if (active) flow.onReading(it) }
+        // contorno de la carta, que la sigue; se pone verde al reconocerla
+        val q = quad; val shown by animateFloatAsState(if (q != null && active) 1f else 0f, tween(140)); var lastQ by remember { mutableStateOf<Quad?>(null) }; if (q != null) lastQ = q
+        val got by animateColorAsState(if (hitAt > 0 && nowMs() - hitAt < 700) Ink.ok else Ink.acc, tween(150))
+        LaunchedEffect(hitAt) { if (hitAt > 0) { kotlinx.coroutines.delay(750); hitAt = 0 } }
+        if (cam == CamState.On) Canvas(Modifier.fillMaxSize()) {
+            val k = lastQ; if (k == null || shown == 0f) return@Canvas
+            val pts = k.points.map { Offset(it.x * size.width, it.y * size.height) }; val path = Path()
+            // esquinas redondas
+            for (i in 0..3) { val p0 = pts[i]; val a = pts[(i + 3) % 4]; val b = pts[(i + 1) % 4]; val r = 16.dp.toPx(); fun near(o: Offset): Offset { val v = o - p0; val n = v.getDistance().coerceAtLeast(1f); return p0 + v * (minOf(r, n / 3) / n) }
+                val s0 = near(a); val s1 = near(b); if (i == 0) path.moveTo(s0.x, s0.y) else path.lineTo(s0.x, s0.y); path.quadraticTo(p0.x, p0.y, s1.x, s1.y) }
+            path.close(); if (hitAt > 0) drawPath(path, got.copy(alpha = .18f)); drawPath(path, got.copy(alpha = shown), style = Stroke(4.dp.toPx()))
         }
+        if (cam == CamState.On && doubt == null && !list && (msg != null || (last == null && pending.isEmpty() && quad == null))) Text(msg ?: "Pon una carta frente a la cámara", maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White, textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 24.dp, end = 24.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(.65f)).padding(horizontal = 14.dp, vertical = 8.dp))
         when (cam) {
             CamState.Denied -> Notice("Para escanear, Mazoteca necesita la cámara.", "Las imágenes se leen en tu teléfono y no se guardan ni se envían.", "Abrir ajustes") { openAppSettings() }
             CamState.NoCamera -> Notice("No se pudo abrir la cámara.", "Puede que otra app la esté usando. También puedes agregar cartas por nombre.", "Agregar por nombre") { nav.back(); nav.go(Route.AddCard()) }
@@ -97,10 +114,12 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
         val d = doubt
         if (d != null) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Ink.bg).hidesKeyboard().imePadding().padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.padding(horizontal = 16.dp)) { Text(d.name, fontWeight = FontWeight.Black, fontSize = 19.sp); Status("¿Cuál edición es? Toca la tuya.") }
-            Editions(app, d.prints, null) { add(it, d.lang, d.foil); doubt = null }
-            TextButton(onClick = { doubt = null; flow.again() }, Modifier.padding(horizontal = 8.dp)) { Text("No es esta carta") }
+            key(d) { Editions(app, d.prints, null) { add(it, d.lang, d.foil); doubts = doubts.drop(1) } }
+            TextButton(onClick = { doubts = doubts.drop(1); flow.again() }, Modifier.padding(horizontal = 8.dp)) { Text("No es esta carta") }
         } else Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            last?.let { i -> val at = tray.items.indexOfFirst { it.same(i) }; val now = tray.items.getOrNull(at)
+            if (pending.isNotEmpty()) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.bg).padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Ink.acc, strokeWidth = 2.dp); Column(Modifier.padding(start = 12.dp)) { Text(pending.split(" // ")[0], fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Status("Buscando su edición…") } }
+            else last?.let { i -> val at = tray.items.indexOfFirst { it.same(i) }; val now = tray.items.getOrNull(at)
                 if (now != null) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Ink.bg).clickable { edit = at; loadPrints(now.n) }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     CardPic(now.img, now.n, Modifier.width(46.dp)); Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                         Text(now.n, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis); Status("${now.sn} · ${now.s} #${now.c}"); app.mxn(now.price)?.let { Status(it, Ink.ink) } }

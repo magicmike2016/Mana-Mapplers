@@ -5,12 +5,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.*
 import platform.AVFoundation.*
+import platform.CoreGraphics.CGImageRef
+import platform.CoreGraphics.CGImageRelease
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
+import platform.CoreImage.*
 import platform.CoreMedia.*
 import platform.CoreVideo.*
 import platform.Foundation.*
-import platform.ImageIO.kCGImagePropertyOrientationRight
 import platform.QuartzCore.CATransaction
 import platform.UIKit.*
 import platform.Vision.*
@@ -20,15 +22,15 @@ import kotlin.concurrent.Volatile
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun CameraReader(modifier: Modifier, torch: Boolean, guide: Guide, active: Boolean, zones: () -> List<Zone>, onState: (CamState) -> Unit, read: (List<OcrLine>) -> Reading, onReading: (Reading) -> Unit) {
-    val state by rememberUpdatedState(onState); val rd by rememberUpdatedState(read); val done by rememberUpdatedState(onReading); val plan by rememberUpdatedState(zones)
+actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye: Eye, onState: (CamState) -> Unit, onQuad: (Quad?) -> Unit, onReading: (Reading) -> Unit) {
+    val state by rememberUpdatedState(onState); val see by rememberUpdatedState(eye); val out by rememberUpdatedState(onQuad); val done by rememberUpdatedState(onReading)
     var ok by remember { mutableStateOf(AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo) == AVAuthorizationStatusAuthorized) }
     LaunchedEffect(Unit) {
         if (ok) state(CamState.On) else AVCaptureDevice.requestAccessForMediaType(AVMediaTypeVideo) { g -> dispatch_async(dispatch_get_main_queue()) { ok = g; state(if (g) CamState.On else CamState.Denied) } }
     }
     if (!ok) return
-    val cam = remember { IosCamera({ plan() }, { rd(it) }) { done(it) } }
-    SideEffect { cam.guide = guide; cam.active = active }
+    val cam = remember { IosCamera({ see }, { out(it) }) { done(it) } }
+    SideEffect { cam.active = active }
     UIKitView(factory = { cam.view }, modifier = modifier)
     LaunchedEffect(Unit) { if (!cam.start()) state(CamState.NoCamera) }
     LaunchedEffect(torch) { cam.torch(torch) }
@@ -46,17 +48,19 @@ private class PreviewUIView(val preview: AVCaptureVideoPreviewLayer, val onSize:
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private class IosCamera(private val plan: () -> List<Zone>, private val read: (List<OcrLine>) -> Reading, private val onReading: (Reading) -> Unit) : NSObject(), AVCaptureVideoDataOutputSampleBufferDelegateProtocol {
+private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) -> Unit, private val onReading: (Reading) -> Unit) : NSObject(), AVCaptureVideoDataOutputSampleBufferDelegateProtocol {
     private val session = AVCaptureSession()
     private val device = AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
     // Prioridad alta pero menor que la de la pantalla: si el teléfono anda ocupado, espera la lectura y no la vista
     private val queue = dispatch_queue_create("mazoteca.escaner", dispatch_queue_attr_make_with_qos_class(null, QOS_CLASS_USER_INITIATED, 0))
+    // Una cola sigue el contorno en cada cuadro y otra lee, para que el contorno no se atore mientras se lee
+    private val reader = dispatch_queue_create("mazoteca.lectura", dispatch_queue_attr_make_with_qos_class(null, QOS_CLASS_USER_INITIATED, 0))
+    private val ci = CIContext()
+    @Volatile private var busy = false
     private val control = dispatch_queue_create("mazoteca.camara", null)
-    @Volatile var guide = Guide(.1f, .1f, .9f, .6f)
     @Volatile var active = true
     @Volatile private var viewW = 0.0
     @Volatile private var viewH = 0.0
-    private var next = 0.0
     val view = PreviewUIView(AVCaptureVideoPreviewLayer(session = session).apply { videoGravity = AVLayerVideoGravityResizeAspectFill }) { w, h -> viewW = w; viewH = h }
 
     fun start(): Boolean {
@@ -77,7 +81,7 @@ private class IosCamera(private val plan: () -> List<Zone>, private val read: (L
                 if (d.isAutoFocusRangeRestrictionSupported()) d.autoFocusRangeRestriction = AVCaptureAutoFocusRangeRestrictionNear
                 d.videoZoomFactor = closeUpZoom(d)
                 // enfoca y mide la luz donde va la carta, no en el centro de la pantalla (la imagen viene acostada)
-                val g = guide; val at = CGPointMake(((g.t + g.b) / 2).toDouble(), 1 - ((g.l + g.r) / 2).toDouble())
+                val at = CGPointMake(.42, .5)
                 if (d.isFocusPointOfInterestSupported()) { d.focusPointOfInterest = at; if (d.isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) d.focusMode = AVCaptureFocusModeContinuousAutoFocus }
                 if (d.isExposurePointOfInterestSupported()) { d.exposurePointOfInterest = at; if (d.isExposureModeSupported(AVCaptureExposureModeContinuousAutoExposure)) d.exposureMode = AVCaptureExposureModeContinuousAutoExposure }
                 d.unlockForConfiguration()
@@ -92,7 +96,7 @@ private class IosCamera(private val plan: () -> List<Zone>, private val read: (L
         val min = d.minimumFocusDistance.toDouble(); if (min <= 0) return 1.0
         val long = 2 * min * kotlin.math.tan(d.activeFormat.videoFieldOfView.toDouble() / 2 * kotlin.math.PI / 180)
         val seen = long * .46 // lo que se ve a lo ancho en una pantalla parada
-        return (seen / 80.0).coerceIn(1.0, minOf(2.0, d.maxAvailableVideoZoomFactor)) // carta de 63 mm más el margen del marco
+        return (seen / 100.0).coerceIn(1.0, minOf(2.0, d.maxAvailableVideoZoomFactor)) // la carta ocupa algo más de la mitad del ancho
     }
 
     fun stop() { active = false; dispatch_async(control) { session.stopRunning() } }
@@ -102,38 +106,66 @@ private class IosCamera(private val plan: () -> List<Zone>, private val read: (L
         if (d.hasTorch && d.lockForConfiguration(null)) { d.torchMode = if (on) AVCaptureTorchModeOn else AVCaptureTorchModeOff; d.unlockForConfiguration() }
     }
 
-    private class Area(val x: Double, val y: Double, val w: Double, val h: Double) {
-        val req = VNRecognizeTextRequest(completionHandler = null).apply { recognitionLevel = VNRequestTextRecognitionLevelAccurate; usesLanguageCorrection = false; minimumTextHeight = 0f; regionOfInterest = CGRectMake(x, y, w, h) }
-    }
+    /** Una franja ya recortada y enderezada. */
+    private class Piece(val z: Zone, val image: CGImageRef)
 
     override fun captureOutput(output: AVCaptureOutput, didOutputSampleBuffer: CMSampleBufferRef?, fromConnection: AVCaptureConnection) {
-        if (!active || NSProcessInfo.processInfo.systemUptime < next) return
-        val buf = didOutputSampleBuffer ?: return
-        val px = CMSampleBufferGetImageBuffer(buf) ?: return
+        if (!active) return
+        val px = CMSampleBufferGetImageBuffer(didOutputSampleBuffer ?: return) ?: return
         val vw = viewW; val vh = viewH; if (vw <= 0 || vh <= 0) return
         // La cámara entrega la imagen acostada; parada mide alto x ancho
         val iw = CVPixelBufferGetHeight(px).toDouble(); val ih = CVPixelBufferGetWidth(px).toDouble()
-        // La vista previa llena la pantalla y recorta los lados: se pasa de lo que se ve a la imagen completa
-        val k = maxOf(vw / iw, vh / ih); val dx = (iw * k - vw) / 2; val dy = (ih * k - vh) / 2
-        // Solo se leen las franjas que importan en este cuadro
-        val zones = plan().map { z ->
-            val l = ((z.l * vw + dx) / k / iw).coerceIn(0.0, 1.0); val r = ((z.r * vw + dx) / k / iw).coerceIn(0.0, 1.0)
-            val t = ((z.t * vh + dy) / k / ih).coerceIn(0.0, 1.0); val b = ((z.b * vh + dy) / k / ih).coerceIn(0.0, 1.0)
-            Area(l, 1 - b, r - l, b - t)
-        }
+        // La vista previa llena la pantalla y recorta los lados: de 0 a 1 en pantalla a píxeles de la imagen parada
+        val k = maxOf(vw / iw, vh / ih); val dx = (iw - vw / k) / 2; val dy = (ih - vh / k) / 2; val sx = vw / k; val sy = vh / k
+        val e = eye()
+        val still = e.look(small(px, dx, dy, sx, sy, iw.toInt()) ?: return); val q = e.quad
+        dispatch_async(dispatch_get_main_queue()) { if (active) onQuad(q) }
+        if (!still || busy) return
+        busy = true; val framed = q != null; val warp = Warp((q ?: Quad.ALL).points)
+        val pieces = ArrayList<Piece>()
         autoreleasepool {
-            VNImageRequestHandler(cVPixelBuffer = px, orientation = kCGImagePropertyOrientationRight, options = emptyMap<Any?, Any?>()).performRequests(zones.map { it.req }, null)
-            val lines = zones.flatMap { z -> z.req.results.orEmpty().filterIsInstance<VNRecognizedTextObservation>().mapNotNull { o ->
-                val t = (o.topCandidates(1u).firstOrNull() as? VNRecognizedText)?.string ?: return@mapNotNull null
-                o.boundingBox.useContents { // de 0 a 1 dentro de la zona, con el origen abajo
-                    val x = z.x + origin.x * z.w; val y = 1 - (z.y + (origin.y + size.height) * z.h)
-                    OcrLine(t, ((x * iw * k - dx) / vw).toFloat(), ((y * ih * k - dy) / vh).toFloat(), (size.width * z.w * iw * k / vw).toFloat(), (size.height * z.h * ih * k / vh).toFloat())
-                }
-            } }
-            val r = read(lines)
-            dispatch_async(dispatch_get_main_queue()) { if (active) onReading(r) }
+            val full = CIImage.imageWithCVPixelBuffer(px)
+            for (z in e.zones(framed)) {
+                // Core Image cuenta desde abajo: en la imagen acostada, x es lo de arriba a abajo y y lo de izquierda a derecha
+                fun at(u: Float, v: Float): CIVector { val p = warp.at(u, v); return CIVector.vectorWithX((dy + p.y * sy).coerceIn(0.0, ih), Y = (dx + p.x * sx).coerceIn(0.0, iw)) }
+                val f = CIFilter.filterWithName("CIPerspectiveCorrection") ?: continue
+                f.setValue(full, forKey = "inputImage"); f.setValue(at(z.l, z.t), forKey = "inputTopLeft"); f.setValue(at(z.r, z.t), forKey = "inputTopRight"); f.setValue(at(z.r, z.b), forKey = "inputBottomRight"); f.setValue(at(z.l, z.b), forKey = "inputBottomLeft")
+                val o = f.outputImage ?: continue; ci.createCGImage(o, fromRect = o.extent)?.let { pieces += Piece(z, it) }
+            }
         }
-        next = NSProcessInfo.processInfo.systemUptime + READ_GAP_MS / 1000.0
+        if (pieces.isEmpty()) { busy = false; return }
+        dispatch_async(reader) {
+            autoreleasepool {
+                val lines = pieces.flatMap { p ->
+                    val req = VNRecognizeTextRequest(completionHandler = null).apply { recognitionLevel = VNRequestTextRecognitionLevelAccurate; usesLanguageCorrection = false; minimumTextHeight = 0f }
+                    VNImageRequestHandler(cGImage = p.image, options = emptyMap<Any?, Any?>()).performRequests(listOf(req), null); CGImageRelease(p.image); val z = p.z
+                    req.results.orEmpty().filterIsInstance<VNRecognizedTextObservation>().mapNotNull { o ->
+                        val t = (o.topCandidates(1u).firstOrNull() as? VNRecognizedText)?.string ?: return@mapNotNull null
+                        o.boundingBox.useContents { OcrLine(t, z.l + origin.x.toFloat() * (z.r - z.l), z.t + (1 - origin.y - size.height).toFloat() * (z.b - z.t), size.width.toFloat() * (z.r - z.l), size.height.toFloat() * (z.b - z.t)) }
+                    }
+                }
+                val r = e.read(lines, framed); busy = false
+                dispatch_async(dispatch_get_main_queue()) { if (active) onReading(r) }
+            }
+        }
+    }
+
+    /** Copia chica en gris de lo que se ve, ya parada. */
+    private fun small(px: CVImageBufferRef, dx: Double, dy: Double, sx: Double, sy: Double, rows: Int): Gray? {
+        CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly)
+        try {
+            val planar = CVPixelBufferIsPlanar(px)
+            val base = (if (planar) CVPixelBufferGetBaseAddressOfPlane(px, 0u) else CVPixelBufferGetBaseAddress(px))?.reinterpret<UByteVar>() ?: return null
+            val stride = (if (planar) CVPixelBufferGetBytesPerRowOfPlane(px, 0u) else CVPixelBufferGetBytesPerRow(px)).toInt(); val step = if (planar) 1 else 4; val off = if (planar) 0 else 1
+            val cols = CVPixelBufferGetWidth(px).toInt(); val w = 144; val h = (w * sy / sx).toInt(); val g = Gray(w, h); val s = sx / w; val half = (s / 2).toInt()
+            for (j in 0 until h) for (i in 0 until w) {
+                // parada (u, v) es acostada (v, alto - 1 - u); se promedian cuatro puntos para quitar grano
+                val v = (dy + j * s).toInt(); val u = (dx + i * s).toInt(); var sum = 0
+                for (m in 0..1) for (n in 0..1) { val x = (v + m * half).coerceIn(0, cols - 1); val y = (rows - 1 - u - n * half).coerceIn(0, rows - 1); sum += base[y * stride + x * step + off].toInt() }
+                g.px[j * w + i] = (sum / 4).toByte()
+            }
+            return g
+        } finally { CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly) }
     }
 }
 

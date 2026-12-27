@@ -28,10 +28,13 @@ class ScanScreenTest {
         DesktopHttp.client = HttpClient(MockEngine { r ->
             val u = r.url.toString().decodeURLPart(); val h = headersOf(HttpHeaders.ContentType, "application/json")
             when {
-                "card-names" in u -> respond("""{"data":["Damning Verdict","Sol Ring","Lightning Bolt","Krenko, Mob Boss"]}""", headers = h)
-                "/sets" in u -> respond("""{"data":[{"code":"c21"},{"code":"ncc"},{"code":"lea"},{"code":"hob"}]}""", headers = h)
+                "card-names" in u -> respond("""{"data":["Damning Verdict","Sol Ring","Lightning Bolt","Krenko, Mob Boss","Genesis","Genesis Wave","Thranduil, the Elvenking","Command Tower // Command Tower","Command Tower"]}""", headers = h)
+                "/sets" in u -> respond("""{"data":[{"code":"c21"},{"code":"ncc"},{"code":"lea"},{"code":"hob"},{"code":"fdn"},{"code":"ltc"}]}""", headers = h)
                 "/cards/hob/246" in u -> respond(card("Thranduil, the Elvenking", "hob", "246").replace("\"lang\"", "\"artist\":\"James Bousema\",\"lang\""), headers = h)
                 "/cards/hob/250" in u -> respond(card("Bilbo", "hob", "250").replace("\"lang\"", "\"artist\":\"Ana Ruiz\",\"lang\""), headers = h)
+                "/cards/fdn/221" in u -> respond(card("Genesis Wave", "fdn", "221").replace("\"lang\"", "\"type_line\":\"Sorcery\",\"lang\""), headers = h)
+                "/cards/ltc/301" in u -> respond(card("Command Tower", "ltc", "301"), headers = h)
+                "/cards/search" in u && "Genesis" in u -> respond("""{"data":[${card("Genesis", "jud", "117").replace("\"lang\"", "\"type_line\":\"Creature — Incarnation\",\"lang\"")},${card("Genesis", "mh1", "166").replace("\"lang\"", "\"type_line\":\"Creature — Incarnation\",\"lang\"")}],"has_more":false}""", headers = h)
                 "/cards/ncc/15" in u -> respond(card("Damning Verdict", "ncc", "15"), headers = h)
                 "/cards/c21/263" in u -> respond(card("Sol Ring", "c21", "263"), headers = h)
                 "fuzzy=Lightning" in u -> respond(card("Lightning Bolt", "clu", "141"), headers = h)
@@ -46,9 +49,9 @@ class ScanScreenTest {
         })
     }
     // renglones como los daría la cámara, dentro del marco
-    private fun cam(name: String, vararg bottom: String) = listOf(OcrLine(name, .15f, .14f, .4f, .02f)) + bottom.mapIndexed { i, t -> OcrLine(t, .15f, .645f + i * .012f, .3f, .01f) }
+    private fun cam(name: String, vararg bottom: String) = listOf(OcrLine(name, .06f, .05f, .5f, .03f)) + bottom.mapIndexed { i, t -> OcrLine(t, .06f, .92f + i * .025f, .4f, .018f) }
 
-    @AfterTest fun clean() { DesktopHttp.client = null; FakeCamera.lines = emptyList(); FakeCamera.state = CamState.On }
+    @AfterTest fun clean() { DesktopHttp.client = null; FakeCamera.lines = emptyList(); FakeCamera.quad = null; FakeCamera.state = CamState.On }
 
     @Test fun scanToCollectionThenDeck() = runDesktopComposeUiTest(780, 1688) {
         mock(); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), Store().putDeck(Deck("k", "Krenko", cards = listOf(DeckCard("Krenko, Mob Boss", 1, "C"))))))
@@ -56,6 +59,7 @@ class ScanScreenTest {
         shot("s0-inicio")
         onNodeWithContentDescription("Escanear cartas").performClick(); shot("s1-escaner"); Thread.sleep(500); waitForIdle()
         fun wait(t: String) = try { waitUntil(timeoutMillis = 15_000) { onAllNodesWithText(t, substring = true).fetchSemanticsNodes().isNotEmpty() } } catch (e: Throwable) { shot("zz-falla"); throw AssertionError("no apareció: $t") }
+        FakeCamera.quad = Quad(Pt(.2f, .2f), Pt(.78f, .21f), Pt(.82f, .62f), Pt(.15f, .61f))
         val t0 = System.nanoTime(); FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS")
         wait("Ver lista · 1"); println("ESCANEO ms: " + (System.nanoTime() - t0) / 1_000_000); shot("s2-encontrada"); onNodeWithText("Edición ncc · NCC #15").assertExists()
         // la misma carta quieta no se vuelve a sumar
@@ -89,6 +93,27 @@ class ScanScreenTest {
         // otra especial encima, con el mismo renglón de arriba; y luego una normal
         FakeCamera.lines = cam("LEGENDARY CREATURE - HOBBIT", "R 0250", "HOB • EN ANA RUIZ"); wait("Ver lista · 2"); onNodeWithText("Edición hob · HOB #250").assertExists()
         FakeCamera.lines = cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"); wait("Ver lista · 3"); Thread.sleep(1000); waitForIdle(); onNodeWithText("Ver lista · 3").assertExists()
+    }
+
+    /** Lo que falló en el video: nombres que empiezan igual, copias de más e idioma equivocado. */
+    @Test fun similarNamesAndQuickPile() = runDesktopComposeUiTest(780, 1688) {
+        mock(); setContent { CompositionLocalProvider(LocalDensity provides Density(2f)) { App() } }
+        FakeCamera.quad = Quad(Pt(.2f, .2f), Pt(.78f, .21f), Pt(.82f, .62f), Pt(.15f, .61f)); onNodeWithContentDescription("Escanear cartas").performClick(); Thread.sleep(500); waitForIdle()
+        fun pump(ms: Int) { val e = System.nanoTime() + ms * 1_000_000L; while (System.nanoTime() < e) { mainClock.advanceTimeBy(48); Thread.sleep(40) } }
+        fun items() = Files.read("escaneadas.json") ?: ""
+        fun wait(t: String) = try { waitUntil(timeoutMillis = 15_000) { t in items() } } catch (e: Throwable) { shot("zz-falla"); throw AssertionError("no apareció: $t en ${items()}") }
+        val type = OcrLine("Sorcery", .06f, .57f, .3f, .03f)
+        // primero solo alcanza a leer "Genesis", luego el nombre completo
+        FakeCamera.lines = cam("Genesis", "R 0221") + type; pump(260); FakeCamera.lines = cam("Genesis Wave", "R 0221", "FDN • EN ANDI RUSU") + type; wait("\"Genesis Wave\""); assertFalse("\"n\":\"Genesis\"" in items())
+        // si nunca se lee completo, el tipo de carta lo descarta y no se agrega nada equivocado
+        FakeCamera.lines = emptyList(); pump(900); FakeCamera.lines = cam("Genesis") + type; pump(2500); waitForIdle(); assertFalse("\"n\":\"Genesis\"" in items()); onAllNodesWithText("¿Cuál edición es?", substring = true).assertCountEquals(0)
+        // quieta varios segundos, con lecturas que van y vienen: una sola copia y en inglés
+        FakeCamera.lines = emptyList(); pump(900); val t0 = System.nanoTime()
+        repeat(12) { i -> FakeCamera.lines = if (i % 4 == 3) listOf(OcrLine("borrosa", .1f, .3f, .2f, .02f)) else cam(if (i % 3 == 1) "Sol Rinq" else "Sol Ring", "263/409 U", if (i % 2 == 1) "C21 IT EN Mike" else "C21 • EN Mike"); pump(250); if (i == 0) shot("s8-contorno") }
+        wait("\"Sol Ring\""); assertEquals(1, Regex("Sol Ring").findAll(items()).count()); assertTrue(Regex("Sol Ring[^}]*\"q\":[2-9]").find(items()) == null, items()); assertFalse("\"lang\":\"it\"" in items())
+        // pila rápida: cada carta a la vista menos de medio segundo, sin esperar a que responda la anterior
+        val t1 = System.nanoTime(); for (c in listOf(cam("Damning Verdict", "015/093 R", "NCC • EN GABOLEPS"), cam("Thranduil, the Elvenking", "R 0246", "HOB • EN JAMES BOUSEMA"), cam("Command Tower", "C 0301", "LTC • EN DEREK"))) { FakeCamera.lines = c; pump(450) }
+        wait("Damning Verdict"); wait("Thranduil"); wait("Command Tower"); println("PILA de 3 ms: " + (System.nanoTime() - t1) / 1_000_000)
     }
 
     @Test fun deniedCamera() = runDesktopComposeUiTest(780, 1688) {

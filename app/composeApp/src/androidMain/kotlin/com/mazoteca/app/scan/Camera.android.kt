@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -37,26 +36,32 @@ import com.mazoteca.app.data.AndroidCtx
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-/** La lectura va en su propio hilo para no trabar la pantalla. */
+/** Un hilo sigue el contorno en cada cuadro y otro lee el texto, para que el contorno no se atore mientras se lee. */
+private val watch: Executor by lazy { Executors.newSingleThreadExecutor() }
 private val ocr: Executor by lazy { Executors.newSingleThreadExecutor() }
 
-/** Recorta y amplía las franjas de cada cuadro y las lee. Mientras lee uno, los demás se descartan. */
-private class StripReader(private val text: TextRecognizer, private val on: () -> Boolean, private val plan: () -> List<Zone>, private val got: (List<OcrLine>) -> Unit) : ImageAnalysis.Analyzer {
+private class CardReader(private val text: TextRecognizer, private val on: () -> Boolean, private val eye: () -> Eye, private val moved: (Quad?) -> Unit, private val got: (Reading) -> Unit) : ImageAnalysis.Analyzer {
     private var gray = ByteArray(0)
-    private var next = 0L
+    private val busy = AtomicBoolean(false)
     override fun analyze(image: ImageProxy) {
-        if (!on() || SystemClock.elapsedRealtime() < next) { image.close(); return }
-        val s = try {
+        if (!on()) { image.close(); return }
+        val e = eye()
+        val job = try {
             val p = image.planes[0]; val b = p.buffer; b.rewind(); if (gray.size < b.remaining()) gray = ByteArray(b.remaining()); b.get(gray, 0, b.remaining())
             // cropRect es justo lo que se ve en la vista previa
-            val c = image.cropRect; makeStrips(gray, p.rowStride, c.left, c.top, c.width(), c.height(), image.imageInfo.rotationDegrees, plan())
-        } catch (e: Exception) { null } finally { image.close() }
-        if (s == null) return
-        // este hilo es solo del escáner: esperar aquí evita que se junten lecturas
-        val r = runCatching { Tasks.await(text.process(InputImage.fromByteArray(s.nv21, s.w, s.h, 0, InputImage.IMAGE_FORMAT_NV21)), 3, TimeUnit.SECONDS) }.getOrNull()
-        next = SystemClock.elapsedRealtime() + READ_GAP_MS
-        if (r != null && on()) got(r.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { s.line(l.text, it.left, it.top, it.right, it.bottom) } })
+            val c = image.cropRect; val rot = image.imageInfo.rotationDegrees
+            val still = e.look(shrink(gray, p.rowStride, c.left, c.top, c.width(), c.height(), rot)); val q = e.quad; moved(q)
+            if (still && busy.compareAndSet(false, true)) try { makeStrips(gray, p.rowStride, c.left, c.top, c.width(), c.height(), rot, e.zones(q != null), q ?: Quad.ALL) to (q != null) } catch (x: Exception) { busy.set(false); null } else null
+        } catch (x: Exception) { null } finally { image.close() }
+        if (job == null) return
+        ocr.execute {
+            try {
+                val (s, framed) = job; val r = Tasks.await(text.process(InputImage.fromByteArray(s.nv21, s.w, s.h, 0, InputImage.IMAGE_FORMAT_NV21)), 3, TimeUnit.SECONDS)
+                if (on()) got(e.read(r.textBlocks.flatMap { it.lines }.mapNotNull { l -> l.boundingBox?.let { s.line(l.text, it.left, it.top, it.right, it.bottom) } }, framed))
+            } catch (x: Exception) { } finally { busy.set(false) }
+        }
     }
 }
 
@@ -67,15 +72,15 @@ private fun closeUpZoom(c: Context): Float = runCatching {
     val near = 1000f / (k.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f); if (near.isInfinite()) return 1f
     val size = k.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)!!; val f = k.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)!!.first()
     val seen = near * maxOf(size.width, size.height) / f * .46f // milímetros que se ven a lo ancho
-    (seen / 80f).coerceIn(1f, 2f)
+    (seen / 100f).coerceIn(1f, 2f) // la carta ocupa algo más de la mitad del ancho
 }.getOrDefault(1f)
 
 @Composable
-actual fun CameraReader(modifier: Modifier, torch: Boolean, guide: Guide, active: Boolean, zones: () -> List<Zone>, onState: (CamState) -> Unit, read: (List<OcrLine>) -> Reading, onReading: (Reading) -> Unit) {
+actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye: Eye, onState: (CamState) -> Unit, onQuad: (Quad?) -> Unit, onReading: (Reading) -> Unit) {
     val ctx = LocalContext.current; val owner = LocalLifecycleOwner.current
     fun granted() = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var ok by remember { mutableStateOf(granted()) }
-    val state by rememberUpdatedState(onState); val rd by rememberUpdatedState(read); val done by rememberUpdatedState(onReading); val on by rememberUpdatedState(active); val plan by rememberUpdatedState(zones)
+    val state by rememberUpdatedState(onState); val see by rememberUpdatedState(eye); val out by rememberUpdatedState(onQuad); val done by rememberUpdatedState(onReading); val on by rememberUpdatedState(active)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok = it; state(if (it) CamState.On else CamState.Denied) }
     LaunchedEffect(Unit) { if (ok) state(CamState.On) else ask.launch(Manifest.permission.CAMERA) }
     // al volver de Ajustes con el permiso ya dado
@@ -92,7 +97,7 @@ actual fun CameraReader(modifier: Modifier, torch: Boolean, guide: Guide, active
             // El renglón de la edición es muy chico: se necesita buena resolución
             controller.imageAnalysisResolutionSelector = ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(2560, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()
             val main = ContextCompat.getMainExecutor(c)
-            controller.setImageAnalysisAnalyzer(ocr, StripReader(recognizer, { on }, { plan() }) { l -> val r = rd(l); main.execute { done(r) } })
+            controller.setImageAnalysisAnalyzer(watch, CardReader(recognizer, { on }, { see }, { q -> main.execute { out(q) } }) { r -> main.execute { done(r) } })
             try { controller.bindToLifecycle(owner) } catch (e: Exception) { state(CamState.NoCamera) }
             controller.initializationFuture.addListener({ if (runCatching { controller.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) }.getOrDefault(false).not()) state(CamState.NoCamera) else runCatching { controller.setZoomRatio(zoom) } }, main)
             v.controller = controller

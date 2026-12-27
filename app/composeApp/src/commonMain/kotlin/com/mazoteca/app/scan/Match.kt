@@ -2,17 +2,19 @@ package com.mazoteca.app.scan
 
 import com.mazoteca.app.data.*
 
-/* ---------- qué partes de la imagen se leen ---------- */
+/* ---------- qué partes de la carta se leen ---------- */
 
-/** Franja a leer, de 0 a 1 respecto a la vista previa. [width]: píxeles de ancho a los que conviene llevarla. */
+/** Franja a leer, de 0 a 1 respecto a la carta ya enderezada. [width]: píxeles de ancho a los que conviene llevarla. */
 data class Zone(val l: Float, val t: Float, val r: Float, val b: Float, val width: Int)
 
-/** Leer dos franjas chicas es varias veces más rápido que leer la imagen completa. */
-fun nameZone(g: Guide): Zone { val w = g.r - g.l; val h = g.b - g.t; return Zone((g.l - w * .06f).coerceAtLeast(0f), (g.t - h * .06f).coerceAtLeast(0f), (g.r + w * .06f).coerceAtMost(1f), g.t + h * .2f, 960) }
-fun editionZone(g: Guide): Zone { val w = g.r - g.l; val h = g.b - g.t; return Zone((g.l - w * .06f).coerceAtLeast(0f), g.t + h * .82f, (g.r + w * .06f).coerceAtMost(1f), (g.b + h * .07f).coerceAtMost(1f), 1600) }
-/** Mitad de arriba: en muchas cartas especiales el nombre va más abajo, en dos renglones o con letras enormes. */
-fun upperZone(g: Guide): Zone { val n = nameZone(g); return Zone(n.l, n.t, n.r, g.t + (g.b - g.t) * .52f, 960) }
-fun wideZone(g: Guide) = Zone(0f, (g.t - .08f).coerceAtLeast(0f), 1f, (g.b + .1f).coerceAtMost(1f), 1280)
+/** Leer tres franjas chicas es varias veces más rápido que leer la carta completa. Son holgadas: en una pila, el contorno puede ser el de todo el montón. */
+val NAME_ZONE = Zone(-.02f, -.03f, 1.02f, .22f, 900)
+val TYPE_ZONE = Zone(-.02f, .46f, 1.02f, .7f, 800)
+val EDITION_ZONE = Zone(-.02f, .77f, 1.02f, 1.03f, 1400)
+/** En cartas especiales el nombre va más abajo o en dos renglones. */
+val WHOLE = Zone(0f, 0f, 1f, 1f, 1200)
+/** Lo que se lee cuando no se distingue el contorno. */
+val OPEN_VIEW = Zone(0f, .05f, 1f, .78f, 1300)
 
 /* ---------- nombres de todas las cartas, guardados en el teléfono ---------- */
 
@@ -20,39 +22,48 @@ data class NameHit(val name: String, val score: Double)
 
 /** Reconoce el nombre sin internet, aunque la cámara se equivoque en alguna letra. */
 class NameIndex(names: List<String>) {
+    private class Ints { var a = IntArray(4); var n = 0; fun add(v: Int) { if (n == a.size) a = a.copyOf(n * 2); a[n++] = v } }
     private val full = ArrayList<String>(); private val keys = ArrayList<String>()
     private val exact = HashMap<String, String>(names.size * 2)
-    private val byLen = HashMap<Int, MutableList<Int>>()
-    private val memo = LinkedHashMap<String, NameHit?>()
+    /** Nombres que son el principio de otro: "Genesis" y "Genesis Wave". */
+    private val heads = HashSet<String>()
+    /** Para no comparar contra todos: qué nombres tienen cada grupo de tres letras. */
+    private val tri = HashMap<Int, Ints>()
+    private val memo = HashMap<String, NameHit?>()
     val size get() = full.size
     init {
-        for (n in names) for ((i, f) in n.split(" // ").withIndex()) {
-            val k = letters(f); if (k.isEmpty() || (i > 0 && k in exact)) continue
-            if (i == 0) exact[k] = n else exact.getOrPut(k) { n }
-            byLen.getOrPut(k.length) { mutableListOf() } += keys.size; keys += k; full += n
-        }
+        for (n in names) { val f = n.split(" // "); if (f.size == 2 && f[0] == f[1]) continue // versiones de dos caras iguales
+            for ((i, t) in f.withIndex()) {
+                val k = letters(t); if (k.isEmpty() || k in exact) continue
+                exact[k] = n; val id = keys.size; keys += k; full += n
+                for (j in 0..k.length - 3) tri.getOrPut(code(k, j)) { Ints() }.add(id)
+                if (i == 0) { var h = ""; val w = t.split(' '); for (j in 0 until w.size - 1) { h += letters(w[j]); if (h.length >= 3) heads += h } }
+            } }
     }
+    private fun code(s: String, i: Int) = (s[i].code and 1023 shl 20) or (s[i + 1].code and 1023 shl 10) or (s[i + 2].code and 1023)
+    private val count = IntArray(keys.size)
+    fun isHead(name: String) = letters(name.split(" // ")[0]) in heads
+
     /** [min]: parecido mínimo, de 0 a 1. */
     fun find(raw: String, min: Double = .78): NameHit? {
+        val a = letters(raw); if (a.length < 2) return null
+        exact[a]?.let { return NameHit(it, 1.0) }
         val id = "$min|$raw"; if (id in memo) return memo[id]
-        if (memo.size > 300) memo.clear()
-        val a = letters(raw); var best = search(a, min)
+        if (memo.size > 400) memo.clear()
+        var best = near(a, min)
         // el costo de maná a veces se pega al final como letras sueltas
-        if (best == null || best.score < 1.0) { val w = raw.trim().split(Regex("\\s+")); var cut = w.size
-            while (cut > 1 && w[cut - 1].length <= 2) { cut--; val b = search(letters(w.take(cut).joinToString(" ")), min); if (b != null && b.score > (best?.score ?: 0.0)) best = b } }
+        val w = raw.trim().split(' '); var cut = w.size
+        while (cut > 1 && w[cut - 1].length <= 2) { cut--; val k = letters(w.take(cut).joinToString("")); val b = exact[k]?.let { NameHit(it, .99) } ?: near(k, min); if (b != null && b.score > (best?.score ?: 0.0)) best = b }
         memo[id] = best; return best
     }
-    private fun search(a: String, min: Double): NameHit? {
-        if (a.length < 2) return null
-        exact[a]?.let { return NameHit(it, 1.0) }
+    private fun near(a: String, min: Double): NameHit? {
         if (a.length < 5) return null
         var lim = ((1 - min) * a.length).toInt(); if (a.length <= 6) lim = minOf(lim, 1); if (lim <= 0) return null
-        var best = lim + 1; var at = -1; var tie = false
-        // primero los del mismo largo: así el límite baja pronto y se descarta casi todo
-        for (off in 0..lim) for (len in if (off == 0) intArrayOf(a.length) else intArrayOf(a.length - off, a.length + off)) {
-            if (off > best) break
-            for (i in byLen[len] ?: continue) { val d = distance(a, keys[i], best); if (d < best) { best = d; at = i; tie = false } else if (d == best && at >= 0 && full[i] != full[at]) tie = true }
-        }
+        val seen = Ints()
+        for (j in 0..a.length - 3) { val l = tri[code(a, j)] ?: continue; for (i in 0 until l.n) { val v = l.a[i]; if (count[v]++ == 0) seen.add(v) } }
+        val need = maxOf(1, (a.length - 2 - 3 * lim)); var best = lim + 1; var at = -1; var tie = false
+        for (i in 0 until seen.n) { val v = seen.a[i]; val c = count[v]; count[v] = 0; if (c < need || kotlin.math.abs(keys[v].length - a.length) > best) continue
+            val d = distance(a, keys[v], best); if (d < best) { best = d; at = v; tie = false } else if (d == best && at >= 0 && full[v] != full[at]) tie = true }
         if (at < 0 || best > lim) return null
         val s = 1 - best.toDouble() / maxOf(a.length, keys[at].length)
         return NameHit(full[at], if (tie) minOf(s, .8) else s)
@@ -122,16 +133,35 @@ fun pickPrint(prints: List<SfCard>, frames: List<List<String>>): Pick {
     return Pick(l.map { it.first }, l[0].second >= 4 && l[0].second - l[1].second >= 1)
 }
 
+private val TYPES_READ = mapOf("creature" to "Creature", "criatura" to "Creature", "creatura" to "Creature", "kreatur" to "Creature", "artifact" to "Artifact", "artefacto" to "Artifact", "artefact" to "Artifact", "artefakt" to "Artifact", "artefatto" to "Artifact", "artefato" to "Artifact",
+    "enchantment" to "Enchantment", "encantamiento" to "Enchantment", "enchantement" to "Enchantment", "verzauberung" to "Enchantment", "incantesimo" to "Enchantment", "encantamento" to "Enchantment", "instant" to "Instant", "instantaneo" to "Instant", "istantaneo" to "Instant", "spontanzauber" to "Instant",
+    "sorcery" to "Sorcery", "conjuro" to "Sorcery", "rituel" to "Sorcery", "hexerei" to "Sorcery", "stregoneria" to "Sorcery", "land" to "Land", "tierra" to "Land", "terrain" to "Land", "terra" to "Land", "planeswalker" to "Planeswalker", "battle" to "Battle", "batalla" to "Battle")
+private val SUPER = setOf("legendary", "basic", "snow", "legendaria", "legendario", "basica", "nevada", "token", "kindred", "tribal")
+/** Tipos de la carta si el renglón es el de tipo: tiene que empezar con uno, para no confundirlo con el texto de reglas. */
+fun typesOf(line: String): Set<String> {
+    val w = line.split(' ', '—', '-', '–').map { letters(it) }.filter { it.length >= 3 }; if (w.isEmpty() || w.size > 9) return emptySet()
+    fun type(t: String) = TYPES_READ[t] ?: if (t.length >= 6) TYPES_READ.entries.firstOrNull { similar(it.key, t) >= .8 }?.value else null
+    if (w[0] !in SUPER && type(w[0]) == null) return emptySet()
+    return w.take(4).mapNotNull { type(it) }.toSet()
+}
+/** La carta dice ser de otro tipo que [c]: se leyó mal el nombre. */
+fun clashes(c: SfCard, types: Set<String>): Boolean { val t = c.type_line ?: c.card_faces?.joinToString { it.type_line ?: "" } ?: return false; return types.isNotEmpty() && t.isNotBlank() && types.none { it in t } }
+
 private val PLAIN = setOf("the", "of", "and", "for", "with", "from", "into")
 /**
  * ¿Lo que se leyó corresponde a esta carta? Sirve cuando el nombre no se entiende (letra decorada, otro idioma, otro título):
  * basta el nombre, una palabra larga de él en cualquier parte de la carta, o el apellido del artista.
  */
-fun confirms(c: SfCard, r: Reading): Boolean {
+fun confirms(c: SfCard, r: Reading) = named(c, r) || signed(c, r)
+/** Se leyó el nombre, o una palabra larga de él. */
+fun named(c: SfCard, r: Reading): Boolean {
     val names = listOfNotNull(c.name.split(" // ")[0], c.printed_name, c.flavor_name)
     if (r.texts.any { t -> t.length >= 4 && names.any { similar(t, it) >= .6 } }) return true
     val words = r.texts.flatMap { it.split(' ', ',', '-') }.map { letters(it) }.filter { it.length >= 4 }
-    if (names.flatMap { it.split(' ', ',', '-') }.map { letters(it) }.any { n -> n.length >= 5 && n !in PLAIN && words.any { similar(it, n) >= .8 } }) return true
+    return names.flatMap { it.split(' ', ',', '-') }.map { letters(it) }.any { n -> n.length >= 5 && n !in PLAIN && words.any { similar(it, n) >= .8 } }
+}
+/** Se leyó el apellido del artista. */
+fun signed(c: SfCard, r: Reading): Boolean {
     val last = c.artist?.split(" & ")?.get(0)?.split(" ")?.last()?.let { letters(it) } ?: return false
     return last.length >= 4 && r.bottom.flatMap { it.split(' ') }.map { letters(it) }.any { similar(it, last) >= .8 }
 }
@@ -149,33 +179,30 @@ class Strips(val w: Int, val h: Int, val nv21: ByteArray, private val at: List<I
 }
 
 /**
- * Saca las franjas de la imagen de la cámara: las endereza, las amplía y les sube el contraste.
+ * Saca las franjas de la carta que está en [quad]: las endereza, las amplía y les sube el contraste.
  * [y] es el plano gris, [stride] sus bytes por renglón; [cx],[cy],[cw],[ch] la parte que se ve en pantalla; [rot] cuánto girarla a la derecha.
  */
-fun makeStrips(y: ByteArray, stride: Int, cx: Int, cy: Int, cw: Int, ch: Int, rot: Int, zones: List<Zone>): Strips {
-    val side = rot % 180 != 0; val uw = if (side) ch else cw; val uh = if (side) cw else ch
+fun makeStrips(y: ByteArray, stride: Int, cx: Int, cy: Int, cw: Int, ch: Int, rot: Int, zones: List<Zone>, quad: Quad = Quad.ALL): Strips {
+    val side = rot % 180 != 0; val vw = if (side) ch else cw; val vh = if (side) cw else ch
+    // esquinas de la carta en la imagen cruda de la cámara, que llega acostada
+    val warp = Warp(quad.points.map { p -> val u = p.x * (vw - 1); val v = p.y * (vh - 1); when (rot) { 90 -> Pt(v, ch - 1 - u); 180 -> Pt(cw - 1 - u, ch - 1 - v); 270 -> Pt(cw - 1 - v, u); else -> Pt(u, v) } })
+    fun len(a: Pt, b: Pt) = kotlin.math.hypot((a.x - b.x) * vw, (a.y - b.y) * vh)
+    val uw = (len(quad.tl, quad.tr) + len(quad.bl, quad.br)) / 2; val uh = (len(quad.tl, quad.bl) + len(quad.tr, quad.br)) / 2
     val sizes = zones.map { z -> val zw = (z.r - z.l) * uw; val s = (z.width / zw).coerceAtMost(2.4f); intArrayOf((zw * s).toInt().coerceAtLeast(32), ((z.b - z.t) * uh * s).toInt().coerceAtLeast(16)) }
     val w = (sizes.maxOf { it[0] } + 1) / 2 * 2; val gap = 24; val h = (sizes.sumOf { it[1] + gap } + 1) / 2 * 2
     val out = ByteArray(w * h * 3 / 2); out.fill(128.toByte(), w * h); val at = ArrayList<IntArray>(); var top = 0
     zones.forEachIndexed { i, z ->
         val ow = sizes[i][0]; val oh = sizes[i][1]
-        val su = (z.r - z.l) * uw / ow; val sv = (z.b - z.t) * uh / oh; val u0 = z.l * uw; val v0 = z.t * uh; val hist = IntArray(256)
+        val hist = IntArray(256)
         for (r in 0 until oh) {
-            val v = v0 + r * sv; var o = (top + r) * w
-            // un paso a la derecha en la carta derecha es un paso en x o en y de la imagen acostada
-            var x: Float; var yy: Float; val dx: Float; val dy: Float
-            when (rot) {
-                90 -> { x = v; yy = ch - 1 - u0; dx = 0f; dy = -su }
-                180 -> { x = cw - 1 - u0; yy = ch - 1 - v; dx = -su; dy = 0f }
-                270 -> { x = cw - 1 - v; yy = u0; dx = 0f; dy = su }
-                else -> { x = u0; yy = v; dx = su; dy = 0f }
-            }
+            val v = z.t + (r + .5f) / oh * (z.b - z.t); var o = (top + r) * w; val bx = warp.b * v + warp.c; val by = warp.e * v + warp.f; val bz = warp.h * v + 1
+            val du = (z.r - z.l) / ow; var u = z.l + du / 2
             for (c in 0 until ow) {
-                val fx = x.coerceIn(0f, cw - 1.001f); val fy = yy.coerceIn(0f, ch - 1.001f); val ix = fx.toInt(); val iy = fy.toInt()
+                val q = 1 / (warp.g * u + bz); val fx = ((warp.a * u + bx) * q).coerceIn(0f, cw - 1.001f); val fy = ((warp.d * u + by) * q).coerceIn(0f, ch - 1.001f); val ix = fx.toInt(); val iy = fy.toInt()
                 val ax = ((fx - ix) * 256).toInt(); val ay = ((fy - iy) * 256).toInt(); val p = (cy + iy) * stride + cx + ix
                 val a = (y[p].toInt() and 255) * (256 - ax) + (y[p + 1].toInt() and 255) * ax
                 val b = (y[p + stride].toInt() and 255) * (256 - ax) + (y[p + stride + 1].toInt() and 255) * ax
-                val g = (a * (256 - ay) + b * ay) shr 16; hist[g]++; out[o++] = g.toByte(); x += dx; yy += dy
+                val g = (a * (256 - ay) + b * ay) shr 16; hist[g]++; out[o++] = g.toByte(); u += du
             }
         }
         val cut = ow * oh / 100; var lo = 0; var hi = 255; var n = 0
@@ -186,4 +213,26 @@ fun makeStrips(y: ByteArray, stride: Int, cx: Int, cy: Int, cw: Int, ch: Int, ro
         at += intArrayOf(top, ow, oh); top += oh + gap
     }
     return Strips(w, h, out, at, zones)
+}
+
+/** Lleva el cuadrado de 0 a 1 a cuatro esquinas cualesquiera, con perspectiva. */
+class Warp(p: List<Pt>) {
+    val a: Float; val b: Float; val c: Float; val d: Float; val e: Float; val f: Float; val g: Float; val h: Float
+    init {
+        val (p0, p1, p2, p3) = p; val sx = p0.x - p1.x + p2.x - p3.x; val sy = p0.y - p1.y + p2.y - p3.y; val x1 = p1.x - p2.x; val x2 = p3.x - p2.x; val y1 = p1.y - p2.y; val y2 = p3.y - p2.y; val den = x1 * y2 - x2 * y1
+        g = if (den == 0f) 0f else (sx * y2 - x2 * sy) / den; h = if (den == 0f) 0f else (x1 * sy - sx * y1) / den
+        a = p1.x - p0.x + g * p1.x; b = p3.x - p0.x + h * p3.x; c = p0.x; d = p1.y - p0.y + g * p1.y; e = p3.y - p0.y + h * p3.y; f = p0.y
+    }
+    fun at(u: Float, v: Float): Pt { val q = 1 / (g * u + h * v + 1); return Pt((a * u + b * v + c) * q, (d * u + e * v + f) * q) }
+}
+
+/** Reduce la imagen de la cámara a [w] puntos de ancho, ya derecha, para buscar el contorno. */
+fun shrink(y: ByteArray, stride: Int, cx: Int, cy: Int, cw: Int, ch: Int, rot: Int, w: Int = 144): Gray {
+    val side = rot % 180 != 0; val vw = if (side) ch else cw; val vh = if (side) cw else ch; val h = w * vh / vw; val g = Gray(w, h); val s = vw.toFloat() / w; val q = maxOf(1, (s / 3).toInt())
+    for (j in 0 until h) for (i in 0 until w) { var sum = 0
+        for (m in 0..2) for (n in 0..2) { val u = minOf(vw - 1, (i * s).toInt() + n * q); val v = minOf(vh - 1, (j * s).toInt() + m * q)
+            val x: Int; val yy: Int; when (rot) { 90 -> { x = v; yy = ch - 1 - u }; 180 -> { x = cw - 1 - u; yy = ch - 1 - v }; 270 -> { x = cw - 1 - v; yy = u }; else -> { x = u; yy = v } }
+            sum += y[(cy + yy) * stride + cx + x].toInt() and 255 }
+        g.px[j * w + i] = (sum / 9).toByte() }
+    return g
 }

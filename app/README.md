@@ -2,7 +2,7 @@
 
 Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en `composeApp/src/commonMain` y se comparte entre Android e iPhone.
 
-## Qué trae esta versión (0.8)
+## Qué trae esta versión (0.9)
 
 - **Colección**: una tarjeta por edición con imagen y precio, valor total en pesos, búsqueda y filtros.
 - **Ficha de carta**: imagen, texto, traducción oficial, precios normal y foil, copias por edición con − y +, cambiar edición, eliminar solo una edición.
@@ -13,7 +13,7 @@ Una sola app en Kotlin con Compose Multiplatform. Casi todo el código está en 
 - **Commander**: aviso de reglas, elegir comandante, análisis (bracket, combos, curva, cambios sugeridos), ideas para completar, arma tu mazo por bracket, top de torneos y decks oficiales.
 - **Colección**: vista por colección, álbum de cada set, selección múltiple, corregir nombres e importar CSV de ManaBox, Moxfield o Archidekt.
 - **Compartir decks por enlace**, compatible con la web.
-- **Escáner rápido**: reconoce las cartas de marcos especiales por su código y número, y las demás por el nombre. Reconoce el nombre en el teléfono, deduce la edición con varias pistas y junta las cartas en una lista para guardarlas en la colección, en un deck o en ambos.
+- **Escáner de cámara abierta**: sigue el contorno de la carta, la endereza y lee solo lo necesario; se puede pasar de una a otra sin esperar. Reconoce las cartas de marcos especiales por su código y número, y las demás por el nombre. Reconoce el nombre en el teléfono, deduce la edición con varias pistas y junta las cartas en una lista para guardarlas en la colección, en un deck o en ambos.
 - **Colecciones plegables** y **tokens por jugador** en el contador de vidas.
 - **Ya las tengo**: agrega a tu colección las cartas de un deck que no estaban registradas, de una en una o juntas.
 - **Vista del deck** con tres pestañas (Cartas, Análisis, Información), arte, costo, precio, − y + en cada carta, y orden por tipo, nombre, costo o precio.
@@ -52,7 +52,7 @@ Luego: `./gradlew :composeApp:assembleRelease`. Usa siempre la misma llave: si c
 1. Instala Xcode y Java 17 (Temurin 17 en .pkg, desde adoptium.net). Con Java 25 no compila.
 2. Abre `app/iosApp/iosApp.xcodeproj`.
 3. En `iosApp/Configuration/Config.xcconfig` pon tu `TEAM_ID` (Xcode → Settings → Accounts). Con una cuenta de Apple gratuita puedes instalarla en tu propio iPhone por 7 días; para TestFlight o App Store necesitas Apple Developer.
-4. Para probar el escáner usa Product → Scheme → Edit Scheme → Run → Build Configuration → **Release**: en Debug la parte de Kotlin va bastante más lenta.
+4. El proyecto ya compila la parte de Kotlin en Release aunque Xcode esté en Debug (`KOTLIN_FRAMEWORK_BUILD_TYPE`), porque en Debug el escáner va mucho más lento. A cambio, compilar tarda más.
 5. Elige tu iPhone o un simulador y presiona Run. La primera vez tarda porque compila la parte de Kotlin.
 
 ## Entrar con Google
