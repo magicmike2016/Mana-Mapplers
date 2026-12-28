@@ -18,9 +18,14 @@ import platform.UIKit.*
 import platform.Vision.*
 import platform.darwin.*
 import platform.posix.QOS_CLASS_USER_INITIATED
+import platform.posix.memcpy
+import com.mazoteca.app.data.nowMs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.concurrent.Volatile
 
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, kotlin.native.runtime.NativeRuntimeApi::class)
 @Composable
 actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye: Eye, onState: (CamState) -> Unit, onQuad: (Quad?) -> Unit, onReading: (Reading) -> Unit) {
     val state by rememberUpdatedState(onState); val see by rememberUpdatedState(eye); val out by rememberUpdatedState(onQuad); val done by rememberUpdatedState(onReading)
@@ -33,6 +38,8 @@ actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye
     SideEffect { cam.active = active }
     UIKitView(factory = { cam.view }, modifier = modifier)
     LaunchedEffect(Unit) { if (!cam.start()) state(CamState.NoCamera) }
+    // Si la cámara deja de mandar cuadros, se quita el contorno para que no parezca congelado y se libera memoria para que siga
+    LaunchedEffect(active) { if (active) { cam.frameAt = nowMs() + 1500; while (true) { delay(250); if (nowMs() - cam.frameAt > 500) { out(null); withContext(Dispatchers.Default) { kotlin.native.runtime.GC.collect() }; cam.frameAt = nowMs() + 500 } } } }
     LaunchedEffect(torch) { cam.torch(torch) }
     DisposableEffect(Unit) { onDispose { cam.stop() } }
 }
@@ -57,6 +64,9 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
     private val reader = dispatch_queue_create("mazoteca.lectura", dispatch_queue_attr_make_with_qos_class(null, QOS_CLASS_USER_INITIATED, 0))
     private val ci = CIContext()
     @Volatile private var busy = false
+    /** Cuándo llegó el último cuadro. */
+    @Volatile var frameAt = 0L
+    private var own: CVPixelBufferRef? = null
     private val control = dispatch_queue_create("mazoteca.camara", null)
     @Volatile var active = true
     @Volatile private var viewW = 0.0
@@ -99,7 +109,7 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
         return (seen / 100.0).coerceIn(1.0, minOf(2.0, d.maxAvailableVideoZoomFactor)) // la carta ocupa algo más de la mitad del ancho
     }
 
-    fun stop() { active = false; dispatch_async(control) { session.stopRunning() } }
+    fun stop() { active = false; dispatch_async(control) { session.stopRunning(); dispatch_async(queue) { own?.let { CVPixelBufferRelease(it) }; own = null } } }
 
     fun torch(on: Boolean) {
         val d = device ?: return
@@ -110,6 +120,7 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
     private class Piece(val z: Zone, val image: CGImageRef)
 
     override fun captureOutput(output: AVCaptureOutput, didOutputSampleBuffer: CMSampleBufferRef?, fromConnection: AVCaptureConnection) {
+        frameAt = maxOf(frameAt, nowMs())
         if (!active) return
         val px = CMSampleBufferGetImageBuffer(didOutputSampleBuffer ?: return) ?: return
         val vw = viewW; val vh = viewH; if (vw <= 0 || vh <= 0) return
@@ -121,10 +132,11 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
         val still = e.look(small(px, dx, dy, sx, sy, iw.toInt()) ?: return); val q = e.quad
         dispatch_async(dispatch_get_main_queue()) { if (active) onQuad(q) }
         if (!still || busy) return
+        val mine = copy(px) ?: return
         busy = true; val framed = q != null; val warp = Warp((q ?: Quad.ALL).points)
         val pieces = ArrayList<Piece>()
         autoreleasepool {
-            val full = CIImage.imageWithCVPixelBuffer(px)
+            val full = CIImage.imageWithCVPixelBuffer(mine)
             for (z in e.zones(framed)) {
                 // Core Image cuenta desde abajo: en la imagen acostada, x es lo de arriba a abajo y y lo de izquierda a derecha
                 fun at(u: Float, v: Float): CIVector { val p = warp.at(u, v); return CIVector.vectorWithX((dy + p.y * sy).coerceIn(0.0, ih), Y = (dx + p.x * sx).coerceIn(0.0, iw)) }
@@ -148,6 +160,33 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
                 dispatch_async(dispatch_get_main_queue()) { if (active) onReading(r) }
             }
         }
+    }
+
+    /**
+     * Copia el cuadro a memoria propia, siempre la misma. La cámara tiene pocos cuadros y deja de mandar si no se los devuelven;
+     * CIImage retiene el suyo hasta que Kotlin limpia la memoria, que puede tardar segundos, así que nunca debe recibir uno de la cámara.
+     */
+    private fun copy(px: CVImageBufferRef): CVPixelBufferRef? {
+        val w = CVPixelBufferGetWidth(px); val h = CVPixelBufferGetHeight(px); val f = CVPixelBufferGetPixelFormatType(px)
+        var b = own
+        if (b == null || CVPixelBufferGetWidth(b) != w || CVPixelBufferGetHeight(b) != h || CVPixelBufferGetPixelFormatType(b) != f) {
+            b?.let { CVPixelBufferRelease(it) }; own = null
+            b = memScoped { val o = alloc<CVPixelBufferRefVar>(); if (CVPixelBufferCreate(null, w, h, f, null, o.ptr) != kCVReturnSuccess) null else o.value } ?: return null
+            own = b
+        }
+        if (CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return null
+        if (CVPixelBufferLockBaseAddress(b, 0u) != kCVReturnSuccess) { CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly); return null }
+        try {
+            fun plane(from: COpaquePointer?, a: ULong, to: COpaquePointer?, z: ULong, rows: Int): Boolean {
+                val s = from?.reinterpret<UByteVar>() ?: return false; val d = to?.reinterpret<UByteVar>() ?: return false
+                if (a == z) memcpy(d, s, a * rows.toULong()) else for (y in 0 until rows) memcpy(d + y * z.toLong(), s + y * a.toLong(), minOf(a, z))
+                return true
+            }
+            val ok = if (!CVPixelBufferIsPlanar(px)) plane(CVPixelBufferGetBaseAddress(px), CVPixelBufferGetBytesPerRow(px), CVPixelBufferGetBaseAddress(b), CVPixelBufferGetBytesPerRow(b), h.toInt())
+                else (0 until CVPixelBufferGetPlaneCount(px).toInt()).all { val i = it.toULong(); plane(CVPixelBufferGetBaseAddressOfPlane(px, i), CVPixelBufferGetBytesPerRowOfPlane(px, i), CVPixelBufferGetBaseAddressOfPlane(b, i), CVPixelBufferGetBytesPerRowOfPlane(b, i), CVPixelBufferGetHeightOfPlane(px, i).toInt()) }
+            if (!ok) return null
+            CVBufferPropagateAttachments(px, b); return b
+        } finally { CVPixelBufferUnlockBaseAddress(b, 0u); CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly) }
     }
 
     /** Copia chica en gris de lo que se ve, ya parada. */
