@@ -19,12 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mazoteca.app.*
 import com.mazoteca.app.data.*
+import com.mazoteca.app.scan.library
 import kotlinx.coroutines.*
 
 @Composable
 fun SearchField(q: String, onQ: (String) -> Unit) { val focus = LocalFocusManager.current
-    OutlinedTextField(q, onQ, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text("Buscar cualquier carta") }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), leadingIcon = { Icon(Icons.Default.Search, null) },
-        trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { onQ(""); focus.clearFocus() }) { Icon(Icons.Default.Close, "Borrar búsqueda") } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() })) }
+    OutlinedTextField(q, onQ, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text(tr("Buscar cualquier carta")) }, singleLine = true, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), leadingIcon = { Icon(Icons.Default.Search, null) },
+        trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { onQ(""); focus.clearFocus() }) { Icon(Icons.Default.Close, tr("Borrar búsqueda")) } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() })) }
 
 /** Con la librería guardada busca sin internet; si no, o si el nombre está en español, pregunta a Scryfall. */
 private suspend fun AppState.lookFor(q: String): List<SfCard> {
@@ -46,34 +47,34 @@ fun SearchResults(app: AppState, nav: Nav, q: String) {
     }
     val x = app.x; val l = res
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        if (l == null) { if (t.length >= 2) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink.acc, trackColor = Ink.surface) else Status("Escribe al menos 2 letras."); return@Column }
-        if (l.isEmpty()) { Text(if (err) "No se pudo buscar. Revisa tu internet." else "No encontré cartas con ese nombre."); return@Column }
+        if (l == null) { if (t.length >= 2) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink.acc, trackColor = Ink.surface) else Status(tr("Escribe al menos 2 letras.")); return@Column }
+        if (l.isEmpty()) { Text(if (err) tr("No se pudo buscar. Revisa tu internet.") else tr("No encontré cartas con ese nombre.")); return@Column }
         l.forEach { c -> val k = keyOf(c.name); val own = x.own[k] ?: 0; val fr = maxOf(0, x.free(k))
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth().clickable { focus.clearFocus(); app.names[k] = c.name; nav.go(Route.CardView(k, list = l.map { CardRef(keyOf(it.name), img = it.img("small")) }, start = l.indexOf(c))) }, verticalAlignment = Alignment.CenterVertically) {
                     CardPic((if (own > 0) app.imageFor(c.name) else null) ?: c.img("small"), c.name, Modifier.width(56.dp))
                     Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(c.name, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); (c.type_line ?: c.card_faces?.firstOrNull()?.type_line)?.let { Status(it.split(" // ")[0]) }
-                        Status((if (own == 0) "No la tienes" else "Tienes $own" + if (fr > 0) ", ${plural(fr, "libre", "libres")}" else ", en uso") + (app.mxn(app.oneUsd(k))?.let { " · $it" } ?: ""), if (own > 0) Ink.ok else Ink.mut)
+                        Status((if (own == 0) tr("No la tienes") else tr("Tienes {0}", own) + if (fr > 0) ", ${plural(fr, tr("libre"), tr("libres"))}" else tr(", en uso")) + (app.mxn(app.oneUsd(k))?.let { " · $it" } ?: ""), if (own > 0) Ink.ok else Ink.mut)
                     }
                 }
                 Row(Modifier.padding(start = 68.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { focus.clearFocus(); nav.go(Route.AddCard(c.name)) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("+ Colección") }
+                    FilledTonalButton(onClick = { focus.clearFocus(); nav.go(Route.AddCard(c.name)) }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(tr("+ Colección")) }
                     FilledTonalButton(onClick = { focus.clearFocus(); deck = c }, contentPadding = PaddingValues(horizontal = 14.dp)) { Text("+ Deck") }
                 }
             }
             HorizontalDivider(color = Ink.line) }
     }
     deck?.let { c -> var name by remember { mutableStateOf<String?>(null) }
-        com.mazoteca.app.life.ModalSheet({ deck = null }) {
-            Text("¿A qué deck va?", fontSize = 22.sp, fontWeight = FontWeight.Black); Status(c.name)
-            fun put(id: String, to: String, sec: String, new: Deck? = null) { app.remember(c); app.change("${c.name}: agregada a $to.") { s -> (if (new != null) s.putDeck(new) else s).addToDeck(id, c.name, 1, sec) }; deck = null }
+        com.mazoteca.app.ui.ModalSheet({ deck = null }) {
+            Text(tr("¿A qué deck va?"), fontSize = 22.sp, fontWeight = FontWeight.Black); Status(c.name)
+            fun put(id: String, to: String, sec: String, new: Deck? = null) { app.remember(c); app.change(tr("{0}: agregada a {1}.", c.name, to)) { s -> (if (new != null) s.putDeck(new) else s).addToDeck(id, c.name, 1, sec) }; deck = null }
             x.decks.forEach { d -> val n = d.cards.filter { keyOf(it.n) == keyOf(c.name) }.sumOf { it.q }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Status(if (n > 0) "Ya lleva $n" else d.fmt, if (n > 0) Ink.ok else Ink.mut) }
-                    TextButton(onClick = { put(d.id, d.name, "S") }) { Text(if (d.fmt == "Commander") "A posibles" else "A sideboard") }; Button(onClick = { put(d.id, d.name, "") }) { Text("Al deck") } } }
-            if (name == null) Secondary("Crear un deck nuevo", Modifier.fillMaxWidth()) { name = "" }
-            else { OutlinedTextField(name!!, { name = it.take(80) }, Modifier.fillMaxWidth(), label = { Text("Nombre del deck") }, singleLine = true, keyboardOptions = DoneKey)
-                Primary("Crear y agregar", Modifier.fillMaxWidth()) { val d = Deck(newId(), name!!.trim().ifEmpty { "Deck nuevo" }, col = x.decks.size % DECK_COLORS.size); put(d.id, d.name, "", d) } }
+                    Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Status(if (n > 0) tr("Ya lleva {0}", n) else tr(d.fmt), if (n > 0) Ink.ok else Ink.mut) }
+                    TextButton(onClick = { put(d.id, d.name, "S") }) { Text(if (d.fmt == "Commander") tr("A posibles") else tr("A sideboard")) }; Button(onClick = { put(d.id, d.name, "") }) { Text(tr("Al deck")) } } }
+            if (name == null) Secondary(tr("Crear un deck nuevo"), Modifier.fillMaxWidth()) { name = "" }
+            else { OutlinedTextField(name!!, { name = it.take(80) }, Modifier.fillMaxWidth(), label = { Text(tr("Nombre del deck")) }, singleLine = true, keyboardOptions = DoneKey)
+                Primary(tr("Crear y agregar"), Modifier.fillMaxWidth()) { val d = Deck(newId(), name!!.trim().ifEmpty { tr("Deck nuevo") }, col = x.decks.size % DECK_COLORS.size); put(d.id, d.name, "", d) } }
         } }
 }

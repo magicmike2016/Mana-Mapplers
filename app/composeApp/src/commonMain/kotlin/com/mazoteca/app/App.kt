@@ -16,48 +16,12 @@ import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import com.mazoteca.app.data.*
+import com.mazoteca.app.scan.library
 import com.mazoteca.app.data.httpClient
 import com.mazoteca.app.life.LifeScreen
 import com.mazoteca.app.ui.*
 import kotlinx.coroutines.delay
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    Inicio("Inicio", Icons.Outlined.Home), Coleccion("Colección", Icons.Outlined.GridView), Decks("Decks", Icons.Outlined.Style),
-    Vidas("Vidas", Icons.Outlined.FavoriteBorder), Mas("Más", Icons.Outlined.MoreHoriz)
-}
-
-/** [pr] y [img]: impresión e imagen de una carta que no tienes (álbum). */
-data class CardRef(val key: String, val group: String? = null, val pr: String? = null, val img: String? = null)
-
-/** Pantallas que se abren encima de las pestañas. */
-sealed interface Route {
-    data class DeckView(val id: String, val build: Boolean = false) : Route { var asked = false; var analysis: AnalysisModel? = null }
-    data class DeckEdit(val id: String?) : Route
-    /** [list] son las cartas de la pantalla de donde vienes, para pasar a la siguiente deslizando. */
-    data class CardView(val key: String, val group: String? = null, val fromDeck: String? = null, val list: kotlin.collections.List<CardRef> = emptyList(), val start: Int = 0) : Route {
-        /** Dónde vas en la lista; se conserva al ir a otra pantalla y regresar. */
-        var at: Int = start
-    }
-    data class AddCard(val name: String = "", val editId: String? = null) : Route
-    data object Import : Route
-    data object Prices : Route
-    data object History : Route
-    data class Scan(val deck: String? = null) : Route
-    data class List(val kind: String) : Route
-    data class DeckAdd(val id: String) : Route
-    data class CommanderPick(val id: String) : Route
-    data class DeckIdeas(val id: String) : Route { var model: IdeasModel? = null }
-    /** Análisis de una lista que aún no guardas; el de tus decks es una pestaña del deck. */
-    data class Analysis(val p: Proposal) : Route { var model: AnalysisModel? = null }
-    data class View(val p: Proposal) : Route
-    data object Ideas : Route
-    data object SimPick : Route
-    data class Simulate(val id: String) : Route { var model: SimModel? = null }
-    data object Build : Route
-    data class TopFor(val card: String) : Route { var rows: kotlin.collections.List<TopRow>? = null }
-    data class Album(val code: String) : Route { var model: AlbumModel? = null }
-    data class Rename(val key: String) : Route
-}
 
 @Composable
 fun App() {
@@ -69,10 +33,10 @@ fun App() {
     val stack = remember { mutableStateListOf<Route>() }
     LaunchedEffect(Unit) { app.refreshPrices(); delay(4000); if (app.library.info != null) app.library.check() }
     // al abrir o volver a la app se revisa si hay cambios hechos en otro lado
-    val lock = remember { AppLock() }
+    val lock = remember { Crashes.start(); AppLock() }
     OnResume { lock.back(); app.sync.soon(); app.refreshPrices() }
     OnLeave({ lock.away() }) { lock.stopped() }
-    LaunchedEffect(Unit) { if (Vault.rescued) { Vault.rescued = false; app.toast = AppState.Toast("El archivo de tu colección estaba dañado. Recuperé la última copia buena.", false) } }
+    LaunchedEffect(Unit) { if (Vault.rescued) { Vault.rescued = false; app.toast = AppState.Toast(tr("El archivo de tu colección estaba dañado. Recuperé la última copia buena."), false) } }
 
     // cada pantalla recuerda su búsqueda y hasta dónde bajaste mientras siga abierta
     val holder = rememberSaveableStateHolder(); val ids = remember { mutableStateListOf<Int>() }; val seq = remember { intArrayOf(0) }
@@ -88,8 +52,8 @@ fun App() {
     MazoTheme {
         if (lock.locked) { LockScreen(lock, true); return@MazoTheme }
         if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().hidesKeyboard()) { WelcomeScreen(app) } }; return@MazoTheme }
-        ConflictDialog(app)
-        val top = stack.lastOrNull()
+        ConflictDialog(app); CrashDialog(app)
+        val top = stack.lastOrNull(); SideEffect { Crashes.screen = top?.let { it::class.simpleName } ?: tab.name }
         Box(Modifier.fillMaxSize()) { Scaffold(
             containerColor = Ink.bg,
             bottomBar = {
@@ -101,7 +65,7 @@ fun App() {
                 }
             },
             floatingActionButton = {
-                if (top == null && !app.selecting && tab in setOf(Tab.Inicio, Tab.Coleccion, Tab.Decks)) ExtendedFloatingActionButton(onClick = { go(Route.Scan()) }, containerColor = Ink.acc, contentColor = Ink.onAcc, icon = { Icon(Icons.Default.PhotoCamera, "Escanear cartas") }, text = { Text("Escanear") })
+                if (top == null && !app.selecting && tab in setOf(Tab.Inicio, Tab.Coleccion, Tab.Decks)) ExtendedFloatingActionButton(onClick = { go(Route.Scan()) }, containerColor = Ink.acc, contentColor = Ink.onAcc, icon = { Icon(Icons.Default.PhotoCamera, tr("Escanear cartas")) }, text = { Text(tr("Escanear")) })
             },
             snackbarHost = { ToastHost(app) },
         ) { pad ->
@@ -142,7 +106,6 @@ fun App() {
     }
 }
 
-class Nav(val go: (Route) -> Unit, val back: () -> Unit, val tab: (Tab) -> Unit)
 
 @Composable
 private fun ToastHost(app: AppState) {
@@ -151,14 +114,7 @@ private fun ToastHost(app: AppState) {
     AnimatedVisibility(t != null) {
         if (t != null) Snackbar(
             modifier = Modifier.padding(12.dp), containerColor = Ink.ink, contentColor = Ink.bg,
-            action = if (t.canUndo) ({ TextButton(onClick = { app.undoLast() }) { Text("Deshacer", color = Ink.bg) } }) else null,
+            action = if (t.canUndo) ({ TextButton(onClick = { app.undoLast() }) { Text(tr("Deshacer"), color = Ink.bg) } }) else null,
         ) { Text(t.text) }
     }
 }
-
-@Composable expect fun PlatformBack(enabled: Boolean, onBack: () -> Unit)
-
-/** Cada vez que la app se abre o vuelve al frente. */
-@Composable expect fun OnResume(f: () -> Unit)
-/** Cuando deja de estar al frente ([pause]) y cuando ya no se ve ([stop]). */
-@Composable expect fun OnLeave(pause: () -> Unit, stop: () -> Unit)

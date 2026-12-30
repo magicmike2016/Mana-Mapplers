@@ -22,6 +22,15 @@ La función no recibe datos. La base decide cuándo hay algo que descargar, así
 - Para activarlo, pon el ID de cliente de Google Cloud en `GOOGLE_CLIENT_ID`, en `docs/index.html`. El ID es público. El secreto de cliente no se usa y no debe estar aquí.
 - Las apps de iOS y Android deben usar el mismo proyecto de Google Cloud para leer el mismo archivo.
 
+## Cómo está organizada la app
+
+- `app/core/data`: datos, reglas, precios, Google Drive, seguridad y textos (`Text.kt` y `English.kt`). No tiene pantallas.
+- `app/core/design`: colores, botones, rutas y piezas que comparten las pantallas.
+- `app/feature/scanner`, `app/feature/life`, `app/feature/cards`: escáner, contador de vidas, y colección con decks. No se conocen entre sí; se abren por rutas (`Route.kt`).
+- `app/composeApp`: une todo en Android y iPhone. También tiene las pruebas.
+
+Los textos se escriben en español dentro de `tr("…")` y su traducción va en `English.kt`; una prueba avisa si falta alguna. Al cambiar de versión hay que actualizar `APP_VERSION`, `composeApp/build.gradle.kts` e `Info.plist`; otra prueba revisa que coincidan.
+
 ## Créditos
 
 Data provided by [TopDeck.gg](https://topdeck.gg). Listas oficiales: [magic-preconstructed-decks-data](https://github.com/taw/magic-preconstructed-decks-data).

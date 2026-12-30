@@ -24,7 +24,7 @@ fun LockScreen(lock: AppLock, ask: Boolean) {
     if (ask) LaunchedEffect(Unit) { lock.open() }
     Column(Modifier.fillMaxSize().background(Ink.bg).clickable(remember { MutableInteractionSource() }, null) {}.padding(32.dp), Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Icon(Icons.Default.Lock, null, Modifier.size(44.dp), tint = Ink.acc); Text("Mazoteca", color = Ink.ink, fontSize = 32.sp, fontWeight = FontWeight.Black)
-        if (ask) { Text("Está bloqueada para cuidar tu colección.", color = Ink.mut, textAlign = TextAlign.Center); Primary("Desbloquear") { scope.launch { lock.open() } } }
+        if (ask) { Text(tr("Está bloqueada para cuidar tu colección."), color = Ink.mut, textAlign = TextAlign.Center); Primary(tr("Desbloquear")) { scope.launch { lock.open() } } }
     }
 }
 
@@ -32,13 +32,13 @@ fun LockScreen(lock: AppLock, ask: Boolean) {
 fun SecurityCard(app: AppState, lock: AppLock) {
     val scope = rememberCoroutineScope(); val uri = LocalUriHandler.current; var err by remember { mutableStateOf<String?>(null) }; val can = remember { DeviceLock.available() }
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Seguridad", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(tr("Seguridad"), fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) { Text("Bloquear con ${DeviceLock.kind}"); Status(if (can || lock.on) "Se pide al abrir la app y al volver después de un minuto." else "Primero pon un código en los ajustes de tu teléfono.") }
-            Switch(lock.on, { v -> err = null; scope.launch { if (!lock.switch(v)) err = "No se pudo comprobar que eres tú. No cambió nada." } }, enabled = can || lock.on, colors = SwitchDefaults.colors(checkedTrackColor = Ink.acc, checkedThumbColor = Ink.onAcc))
+            Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(tr("Bloquear con {0}", DeviceLock.kind)); Status(if (can || lock.on) tr("Se pide al abrir la app y al volver después de un minuto.") else tr("Primero pon un código en los ajustes de tu teléfono.")) }
+            Switch(lock.on, { v -> err = null; scope.launch { if (!lock.switch(v)) err = tr("No se pudo comprobar que eres tú. No cambió nada.") } }, enabled = can || lock.on, colors = SwitchDefaults.colors(checkedTrackColor = Ink.acc, checkedThumbColor = Ink.onAcc))
         }
         err?.let { Status(it, Ink.hot) }
-        if (app.account?.google == true) { HorizontalDivider(color = Ink.line); Text("Verificación en dos pasos"); Status("Tu cuenta la protege Google. Actívala ahí para que nadie entre solo con tu contraseña.")
-            TextButton(onClick = { uri.openUri("https://myaccount.google.com/signinoptions/twosv") }, contentPadding = PaddingValues(0.dp)) { Text("Abrir en mi cuenta de Google", color = Ink.acc) } }
+        if (app.account?.google == true) { HorizontalDivider(color = Ink.line); Text(tr("Verificación en dos pasos")); Status(tr("Tu cuenta la protege Google. Actívala ahí para que nadie entre solo con tu contraseña."))
+            TextButton(onClick = { uri.openUri("https://myaccount.google.com/signinoptions/twosv") }, contentPadding = PaddingValues(0.dp)) { Text(tr("Abrir en mi cuenta de Google"), color = Ink.acc) } }
     } }
 }

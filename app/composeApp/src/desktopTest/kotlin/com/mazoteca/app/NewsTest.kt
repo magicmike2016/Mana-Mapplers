@@ -89,8 +89,8 @@ class NewsTest {
         // al salir se tapa; si vuelve pronto no pide nada
         runOnIdle { DesktopLife.pause(); DesktopLife.stop() }; waitForIdle(); onNodeWithText("Está bloqueada para cuidar tu colección.").assertDoesNotExist(); onAllNodesWithText("Mazoteca").assertCountEquals(2)
         runOnIdle { DesktopLife.resume() }; waitForIdle(); onAllNodesWithText("Mazoteca").assertCountEquals(1)
-        onNodeWithText("Más").performClick(); waitForIdle(); onNodeWithText("Seguridad").performScrollTo(); shot("n8-seguridad"); DeviceLock.ok = false; onNode(isToggleable()).performClick(); waitForIdle(); onNodeWithText("No se pudo comprobar que eres tú. No cambió nada.").assertExists(); assertEquals("1", Files.read("candado.txt"))
-        DeviceLock.ok = true; onNode(isToggleable()).performClick(); waitForIdle(); assertEquals("0", Files.read("candado.txt"))
+        onNodeWithText("Más").performClick(); waitForIdle(); onNodeWithText("Seguridad").performScrollTo(); shot("n8-seguridad"); DeviceLock.ok = false; onAllNodes(isToggleable()).onFirst().performScrollTo().performClick(); waitForIdle(); onNodeWithText("No se pudo comprobar que eres tú. No cambió nada.").assertExists(); assertEquals("1", Files.read("candado.txt"))
+        DeviceLock.ok = true; onAllNodes(isToggleable()).onFirst().performScrollTo().performClick(); waitForIdle(); assertEquals("0", Files.read("candado.txt"))
     }
     @Test fun damagedFileIsRescued() {
         mock(false); val s = Store().addCard(Card("Sol Ring", "C21", "Commander 2021", "263", q = 3)); val t = json.encodeToString(Store.serializer(), s)

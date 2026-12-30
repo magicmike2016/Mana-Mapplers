@@ -24,46 +24,29 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.materialIconsExtended)
-            implementation(compose.ui)
-            implementation(compose.components.resources)
-            implementation(libs.lifecycle.viewmodel)
-            implementation(libs.lifecycle.compose)
-            implementation(libs.ktor.core)
-            implementation(libs.coil.compose)
+            implementation(projects.core.data)
+            implementation(projects.core.design)
+            implementation(projects.feature.scanner)
+            implementation(projects.feature.life)
+            implementation(projects.feature.cards)
             implementation(libs.coil.ktor)
-            implementation(libs.serialization.json)
-            implementation(libs.coroutines.core)
         }
         androidMain.dependencies {
             implementation(libs.activity.compose)
-            implementation(libs.camera.camera2)
-            implementation(libs.camera.lifecycle)
-            implementation(libs.camera.view)
-            implementation(libs.mlkit.text)
-            implementation(libs.google.auth)
-            implementation(libs.ktor.okhttp)
-            implementation(libs.coroutines.android)
         }
         val desktopMain by getting {
             dependencies {
                 implementation(compose.desktop.currentOs)
-                implementation(libs.ktor.okhttp)
                 implementation(libs.coroutines.swing)
             }
         }
         val desktopTest by getting {
             dependencies {
                 implementation(compose.desktop.uiTestJUnit4)
+                implementation(libs.ktor.okhttp)
                 implementation(libs.ktor.mock)
                 implementation(compose.desktop.currentOs)
             }
-        }
-        iosMain.dependencies {
-            implementation(libs.ktor.darwin)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -80,8 +63,8 @@ android {
         applicationId = "com.mazoteca.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.11.0"
+        versionCode = 17
+        versionName = "0.12.0"
         // Teléfonos reales; deja fuera emuladores viejos para que el APK pese menos
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
