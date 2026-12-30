@@ -80,8 +80,8 @@ android {
         applicationId = "com.mazoteca.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.10.1"
+        versionCode = 16
+        versionName = "0.11.0"
         // Teléfonos reales; deja fuera emuladores viejos para que el APK pese menos
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

@@ -38,7 +38,7 @@ fun AccountCard(app: AppState) {
     val a = app.account ?: return; val s = app.sync
     var ask by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface)) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(if (a.google) a.email.ifEmpty { "Tu cuenta de Google" } else "Sin cuenta", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Status(s.status, if (s.error != null || s.needLogin) Ink.hot else if (a.google && !s.meta.dirty && !s.busy) Ink.ok else Ink.mut)

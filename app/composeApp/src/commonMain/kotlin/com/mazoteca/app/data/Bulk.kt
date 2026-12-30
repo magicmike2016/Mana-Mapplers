@@ -49,7 +49,7 @@ fun Store.release(take: List<Take>): Store {
 }
 /** Ya tengo estas cartas: las suma a la colección y, si el deck está armado, las mete. [l] es nombre y copias. */
 fun Store.haveCards(id: String, l: List<Pair<String, Int>>): Store {
-    val s = l.fold(this) { a, (n, q) -> a.addCard(Card(n, q = q)) }; val d = s.decks[id] ?: return s; if (!d.built) return s
+    val s = addCards(l.map { (n, q) -> Card(n, q = q) }); val d = s.decks[id] ?: return s; if (!d.built) return s
     val x = Index(s); val al = d.alloc.toMutableMap()
     for ((n, q) in l) { val k = keyOf(n); val t = minOf(q, x.free(k), (x.needs[id]?.get(k)?.q ?: 0) - (al[k] ?: 0)); if (t > 0) al[k] = (al[k] ?: 0) + t }
     return s.copy(decks = s.decks + (id to d.copy(alloc = al)))
@@ -60,7 +60,7 @@ fun Store.putCard(id: String, k: String): Store {
     val s = if (from != null) release(listOf(Take(k, from, 1))) else this; val d = s.decks[id] ?: return this
     return s.copy(decks = s.decks + (id to d.copy(alloc = d.alloc + (k to (d.alloc[k] ?: 0) + 1)))).reconcile()
 }
-fun Store.renameCard(k: String, name: String): Store { val old = cards.filterValues { keyOf(it.n) == k }; var s = copy(cards = cards - old.keys); for (c in old.values) s = s.addCard(c.copy(n = name)); return s }
+fun Store.renameCard(k: String, name: String): Store { val old = cards.filterValues { keyOf(it.n) == k }; return copy(cards = cards - old.keys).addCards(old.values.map { it.copy(n = name) }) }
 fun Store.addProposal(p: Proposal, id: String) = putDeck(p.deck(id, decks.size % DECK_COLORS.size))
 
 /* ---------- CSV de ManaBox, Moxfield o Archidekt ---------- */

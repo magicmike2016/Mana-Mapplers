@@ -54,7 +54,7 @@ class ScreensTest {
         onNodeWithText("Krenko", useUnmergedTree = true).performClick(); shot("5-deck")
         onNodeWithContentDescription("Regresar").performClick()
         tab("Más"); shot("6-mas")
-        onNodeWithText("Faltantes").performClick(); shot("7-faltantes")
+        onNodeWithText("Faltantes").performScrollTo().performClick(); shot("7-faltantes")
         onNodeWithContentDescription("Regresar").performClick()
         tab("Vidas"); shot("8-vidas-setup")
         onNodeWithText("Empezar").performClick(); shot("9-vidas")

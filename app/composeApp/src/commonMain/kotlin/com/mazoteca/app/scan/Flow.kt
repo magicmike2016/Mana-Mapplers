@@ -43,6 +43,8 @@ data class Doubt(val name: String, val prints: List<SfCard>, val lang: String, v
 interface Eye {
     /** Busca el contorno. Dice si la carta está quieta como para leerla. */
     fun look(g: Gray): Boolean
+    /** Si toca procesar el cuadro que acaba de llegar; los demás se descartan sin gastar. */
+    fun due(): Boolean = true
     /** Dónde está la carta, si se distingue. */
     val quad: Quad?
     fun zones(framed: Boolean): List<Zone>
@@ -106,6 +108,8 @@ class ScanFlow(private val scope: CoroutineScope, private val look: Lookup, priv
     @Volatile private var mode = 0
     /** Lo actualiza la pantalla: si se distingue el contorno de una carta. */
     var framed = false
+    /** La carta que se ve ya se contó. */
+    val held get() = mode == 2
 
     /** Con el nombre ya reconocido solo se lee el renglón de la edición. De vez en cuando se ve toda la carta, por las especiales. */
     fun zones(framed: Boolean): List<Zone> = when {
@@ -121,7 +125,7 @@ class ScanFlow(private val scope: CoroutineScope, private val look: Lookup, priv
     fun onReading(r: Reading) {
         val t = now(); val art = r.art; val some = r.card != null || r.name != null || r.print != null || r.art != null
         // una pausa (elegir edición, ver la lista) no significa que la carta se haya quitado
-        if (framed || r.card != null || r.print != null || art != null || (r.name != null && doneRaw.any { similar(it, r.name) > .6 })) away = 0 else away += minOf(t - last, 250); last = t
+        if (framed || r.card != null || r.print != null || art != null || (r.name != null && doneRaw.any { similar(it, r.name) > .6 })) away = 0 else away += minOf(t - last, 450); last = t
         if (away > 500 && cur != null) { cur = null; mode = 0 }
         if (away > AWAY) { counted.values.forEach { it.free = true }; done = null; doneCode = null; doneRaw.clear(); doneArt = emptySet(); others = 0; special = false; refused.clear(); maybe = null; codes.clear(); votes.clear(); if (cur == null) mode = 0 }
         if (!some && r.bottom.isEmpty() && r.types.isEmpty()) return

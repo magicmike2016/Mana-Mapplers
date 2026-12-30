@@ -95,7 +95,7 @@ fun DeckEditScreen(app: AppState, nav: Nav, id: String?) {
                 if (p.cards.isEmpty() && list.isNotBlank()) { err = "No encontré cartas en la lista."; return@Primary }
                 val nid = d?.id ?: newId()
                 val nd = (d ?: Deck(nid, name)).copy(name = name.trim(), fmt = fmt, col = col, cards = p.cards.map { DeckCard(it.n, it.q, it.sec) })
-                app.change("${nd.name}: guardado.") { s -> val s1 = if (d == null && built == 2) p.cards.fold(s) { a, c -> a.addCard(Card(c.n, c.set, "", c.num, c.f, c.q)) } else s; val s2 = s1.putDeck(nd); if (d == null && built > 0) s2.build(nid) else s2 }
+                app.change("${nd.name}: guardado.") { s -> val s1 = if (d == null && built == 2) s.addCards(p.cards.map { c -> Card(c.n, c.set, "", c.num, c.f, c.q) }) else s; val s2 = s1.putDeck(nd); if (d == null && built > 0) s2.build(nid) else s2 }
                 nav.back(); if (d == null) nav.go(Route.DeckView(nid))
             }
             Spacer(Modifier.height(30.dp))

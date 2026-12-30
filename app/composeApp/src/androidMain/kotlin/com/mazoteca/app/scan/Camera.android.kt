@@ -47,7 +47,7 @@ private class CardReader(private val text: TextRecognizer, private val on: () ->
     private val busy = AtomicBoolean(false)
     override fun analyze(image: ImageProxy) {
         if (!on()) { image.close(); return }
-        val e = eye()
+        val e = eye(); if (!e.due()) { image.close(); return }
         val job = try {
             val p = image.planes[0]; val b = p.buffer; b.rewind(); if (gray.size < b.remaining()) gray = ByteArray(b.remaining()); b.get(gray, 0, b.remaining())
             // cropRect es justo lo que se ve en la vista previa
@@ -103,6 +103,9 @@ actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye
             v.controller = controller
         }
     })
+    // en pausa por más de unos segundos, la cámara se apaga de verdad
+    var off by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) { kotlinx.coroutines.delay(8000); controller.unbind(); off = true } else if (off) { off = false; runCatching { controller.bindToLifecycle(owner); kotlinx.coroutines.delay(400); controller.setZoomRatio(zoom); controller.enableTorch(torch) } } }
     LaunchedEffect(torch) { runCatching { controller.enableTorch(torch) } }
     DisposableEffect(Unit) { onDispose { controller.clearImageAnalysisAnalyzer(); controller.unbind(); recognizer.close() } }
 }

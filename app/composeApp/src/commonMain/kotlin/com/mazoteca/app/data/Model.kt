@@ -47,6 +47,9 @@ private val faces = Regex("\\s+/{1,2}\\s+")
 
 /** Igual que key() de la web: sin acentos, minúsculas, solo la primera cara. */
 fun keyOf(name: String): String {
+    // casi todos los nombres son letras simples: se ahorra la parte lenta
+    var plain = true; for (i in name.indices) { val c = name[i]; if (c.code !in 32..126 || c == '`' || c == '/' || (c == ' ' && i > 0 && name[i - 1] == ' ')) { plain = false; break } }
+    if (plain) return name.lowercase().trim()
     val s = normalizeNfd(name).replace(accents, "").lowercase().replace('’', '\'').replace('‘', '\'').replace('`', '\'')
     return s.split(faces)[0].replace(ws, " ").trim()
 }

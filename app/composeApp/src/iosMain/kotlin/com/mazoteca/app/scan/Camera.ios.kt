@@ -40,6 +40,8 @@ actual fun CameraReader(modifier: Modifier, torch: Boolean, active: Boolean, eye
     LaunchedEffect(Unit) { if (!cam.start()) state(CamState.NoCamera) }
     // Si la cámara deja de mandar cuadros, se quita el contorno para que no parezca congelado y se libera memoria para que siga
     LaunchedEffect(active) { if (active) { cam.frameAt = nowMs() + 1500; while (true) { delay(250); if (nowMs() - cam.frameAt > 500) { out(null); withContext(Dispatchers.Default) { kotlin.native.runtime.GC.collect() }; cam.frameAt = nowMs() + 500 } } } }
+    // en pausa por más de unos segundos, la cámara se apaga de verdad; caliente, manda menos cuadros
+    LaunchedEffect(active) { if (!active) { delay(8000); cam.power(false) } else { cam.power(true); if (torch) { delay(500); cam.torch(true) }; while (true) { cam.rate(heat()); delay(5000) } } }
     LaunchedEffect(torch) { cam.torch(torch) }
     DisposableEffect(Unit) { onDispose { cam.stop() } }
 }
@@ -109,7 +111,12 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
         return (seen / 100.0).coerceIn(1.0, minOf(2.0, d.maxAvailableVideoZoomFactor)) // la carta ocupa algo más de la mitad del ancho
     }
 
-    fun stop() { active = false; dispatch_async(control) { session.stopRunning(); dispatch_async(queue) { own?.let { CVPixelBufferRelease(it) }; own = null } } }
+    private var slow = 0
+    fun rate(hot: Int) { val h = minOf(hot, 1); if (h == slow) return; val d = device ?: return; if (d.lockForConfiguration(null)) { val t = if (h > 0) CMTimeMake(1, 20) else kCMTimeInvalid.readValue(); // sin límite, el iPhone baja solo los cuadros con poca luz
+            d.activeVideoMinFrameDuration = t; d.activeVideoMaxFrameDuration = t; d.unlockForConfiguration(); slow = h } }
+    @Volatile private var closed = false
+    fun power(on: Boolean) { dispatch_async(control) { if (!closed && on != session.running) { if (on) session.startRunning() else session.stopRunning() } } }
+    fun stop() { closed = true; active = false; dispatch_async(control) { session.stopRunning(); dispatch_async(queue) { own?.let { CVPixelBufferRelease(it) }; own = null } } }
 
     fun torch(on: Boolean) {
         val d = device ?: return
@@ -122,13 +129,13 @@ private class IosCamera(private val eye: () -> Eye, private val onQuad: (Quad?) 
     override fun captureOutput(output: AVCaptureOutput, didOutputSampleBuffer: CMSampleBufferRef?, fromConnection: AVCaptureConnection) {
         frameAt = maxOf(frameAt, nowMs())
         if (!active) return
+        val e = eye(); if (!e.due()) return
         val px = CMSampleBufferGetImageBuffer(didOutputSampleBuffer ?: return) ?: return
         val vw = viewW; val vh = viewH; if (vw <= 0 || vh <= 0) return
         // La cámara entrega la imagen acostada; parada mide alto x ancho
         val iw = CVPixelBufferGetHeight(px).toDouble(); val ih = CVPixelBufferGetWidth(px).toDouble()
         // La vista previa llena la pantalla y recorta los lados: de 0 a 1 en pantalla a píxeles de la imagen parada
         val k = maxOf(vw / iw, vh / ih); val dx = (iw - vw / k) / 2; val dy = (ih - vh / k) / 2; val sx = vw / k; val sy = vh / k
-        val e = eye()
         val still = e.look(small(px, dx, dy, sx, sy, iw.toInt()) ?: return); val q = e.quad
         dispatch_async(dispatch_get_main_queue()) { if (active) onQuad(q) }
         if (!still || busy) return

@@ -42,6 +42,7 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
     private var undo: Store? = null
     private var saveJob: Job? = null
     private var priceJob: Job? = null
+    private var extraJob: Job? = null
     private var priceAgain = false
     private var extraWant: List<Card> = emptyList()
     val sync = Sync(scope, http, this)
@@ -49,7 +50,7 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
 
     data class Toast(val text: String, val canUndo: Boolean, val id: Long = nowMs())
 
-    private fun load(): Store = Files.read(account?.file ?: "mazoteca.json")?.let { runCatching { json.decodeFromString(Store.serializer(), it) }.getOrNull() } ?: Store()
+    private fun load(): Store = Vault.load(account?.file ?: "mazoteca.json")
     private fun loadLog(): PriceLog = Files.read("precios-dia-" + (account?.file ?: "mazoteca.json"))?.let { runCatching { json.decodeFromString(PriceLog.serializer(), it) }.getOrNull() } ?: PriceLog()
     private suspend fun writeLog() { val r = fx ?: return; val f = "precios-dia-$file"
         val own = LinkedHashMap<String, Pair<Double, Int>>(); for (c in store.cards.values) usd(c)?.let { u -> val k = logKey(c); own[k] = u to (own[k]?.second ?: 0) + c.q }
@@ -115,18 +116,24 @@ class AppState(val scope: CoroutineScope, http: HttpClient) {
         for (c in cards) { val k = keyOf(c.n); val p = oneUsd(k) ?: continue; any = true; t += p * c.q; b += p * maxOf(0, c.q - (x.own[k] ?: 0)) }
         return if (any) (t * fx!!) to (b * fx!!) else null }
 
+    /** Precios de cartas sueltas, como las que se escanean: se juntan y se piden en una sola consulta. */
+    fun wantPrices(l: List<Card>) { extraWant = (extraWant + l).takeLast(400); if (extraJob?.isActive != true) extraJob = scope.launch { delay(2500); extraJob = null; refreshPrices() } }
+
     fun refreshPrices(extra: List<Card> = emptyList()) {
         extraWant = (extraWant + extra).takeLast(400)
         if (priceJob?.isActive == true) { priceAgain = true; return }
+        extraJob?.cancel()
         priceAgain = false
         priceJob = scope.launch {
             val now = nowMs(); val day = 86_400_000L
+            val s = store; val x = x; val have = prices; val more = extraWant
+            val need = withContext(Dispatchers.Default) {
             val want = LinkedHashMap<String, Card>()
-            for (c in store.cards.values) want[priceKey(c)] = c
+            for (c in s.cards.values) want[priceKey(c)] = c
             for (l in x.missing(true)) want["n:" + l.k] = Card(x.nameOf(l.k))
-            for (d in store.decks.values) for (c in d.cards) if (keyOf(c.n) !in x.own) want["n:" + keyOf(c.n)] = Card(c.n)
-            for (c in extraWant) want[priceKey(c)] = c
-            val need = want.filter { (k, _) -> (prices[k]?.t ?: 0) < now - day || prices[k]?.ty == null }
+            for (d in s.decks.values) for (c in d.cards) if (keyOf(c.n) !in x.own) want["n:" + keyOf(c.n)] = Card(c.n)
+            for (c in more) want[priceKey(c)] = c
+            want.filter { (k, _) -> (have[k]?.t ?: 0) < now - day || have[k]?.ty == null } }
             if (fx == null || (Files.read("fx-t.txt")?.toLongOrNull() ?: 0) < now - day) {
                 sf.usdToMxn()?.let { fx = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", now.toString()) }
             }

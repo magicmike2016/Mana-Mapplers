@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
+private const val IDLE = 120_000L
 private const val WEEK = 7 * 86_400_000L
 private fun old(f: String) = (Files.read(f)?.toLongOrNull() ?: 0) < nowMs() - WEEK
 /** Se arma una vez y queda en memoria mientras la app esté abierta. */
@@ -78,22 +79,28 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
         if (names == null || old("nombres-t.txt")) runCatching { app.sf.cardNames() }.getOrNull()?.takeIf { it.size > 0 }?.let { l ->
             withContext(Dispatchers.Default) { Files.write("nombres.txt", l.joinToString("\n")); Files.write("nombres-t.txt", nowMs().toString()); NameIndex(l) }.also { nameIndex = it; names = it } }
     }
-    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); app.refreshPrices(listOf(Card(c.name, c.set.uppercase(), c.set_name, c.collector_number))); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; hitAt = nowMs(); if (pending.isEmpty()) buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
+    fun add(c: SfCard, lang: String, isFoil: Boolean) { app.remember(c); app.wantPrices(listOf(Card(c.name, c.set.uppercase(), c.set_name, c.collector_number))); val i = itemOf(c, if (isFoil || foil) "foil" else "nonfoil", lang); tray.add(i); last = tray.items[0]; hitAt = nowMs(); if (pending.isEmpty()) buzz.performHapticFeedback(HapticFeedbackType.LongPress) }
     val flow = remember { ScanFlow(scope, LibLookup({ app.library.lib }, SfLookup(app.sf)), ::nowMs,
         { n -> pending = n; if (n.isNotEmpty()) { hitAt = nowMs(); buzz.performHapticFeedback(HapticFeedbackType.LongPress) } },
         { h, ps -> if (ps.isNotEmpty()) known[h.card.name] = ps; add(h.card, h.lang, h.foil); if (pending == h.card.name) pending = "" },
         { d -> known[d.name] = d.prints; doubts = doubts + d; if (pending == d.name) pending = "" }, { msg = it }) }
+    val pace = remember { Pace(::nowMs) { flow.held } }
+    // sin cartas nuevas en dos minutos, la cámara se apaga hasta que la persona toque la pantalla
+    var used by remember { mutableStateOf(nowMs()) }; var idle by remember { mutableStateOf(false) }
+    LaunchedEffect(tray.items, doubts, list, saving, edit, used) { kotlinx.coroutines.delay(IDLE); if (!list && !saving && edit == null && doubts.isEmpty()) idle = true }
+    LaunchedEffect(Unit) { while (true) { pace.hot = heat(); kotlinx.coroutines.delay(5000) } }
     // lo que usa la cámara en su propio hilo
     val eye = remember { object : Eye { val track = Tracker(::nowMs); override val quad get() = track.quad; 
         @kotlin.concurrent.Volatile var still: Pair<Gray, Quad>? = null
-        override fun look(g: Gray): Boolean { val ok = track.look(g); val q = track.quad; if (ok) still = if (q != null) g to q else null; return ok }
-        override fun zones(framed: Boolean) = flow.zones(framed)
+        override fun due() = pace.due()
+        override fun look(g: Gray): Boolean { val ok = track.look(g); val q = track.quad; if (!pace.read(g, ok, q != null)) return false; still = if (q != null) g to q else null; return true }
+        override fun zones(framed: Boolean): List<Zone> { pace.reading(); return flow.zones(framed) }
         override fun read(lines: List<OcrLine>, framed: Boolean): Reading {
             val r = readCard(lines, CARD, sets, names, framed); val l = app.library.lib ?: return r; val (g, q) = still ?: return r; val s = Looker.look(g, q)
             // con el nombre bien leído basta ver cuál de sus dibujos es; si no, se busca entre todas las cartas
             val a = if (r.card != null) l.among(r.card, s) else emptySet(); return if (a.isNotEmpty() && !r.loose && r.score >= .9) r.copy(alike = a) else l.find(s).let { r.copy(art = it, alike = if (it != null && r.card == null) it.prints else a) }
         } } }
-    val active = doubt == null && !list && !saving && edit == null
+    val active = !idle && doubt == null && !list && !saving && edit == null
     fun loadPrints(n: String) { if (known[n].isNullOrEmpty()) app.library.lib?.prints(n)?.takeIf { it.isNotEmpty() }?.let { known[n] = it } ?: scope.launch { val l = ArrayList<SfCard>(); runCatching { app.sf.prints(n, true) { l += it } }; if (l.isNotEmpty()) known[n] = l } }
     PlatformBack(enabled = list || doubt != null) { if (doubt != null) doubts = doubts.drop(1) else list = false }
 
@@ -145,6 +152,8 @@ fun ScanScreen(app: AppState, nav: Nav, deckId: String?) {
                 if (tray.items.isNotEmpty()) Primary("Ver lista · ${tray.count}") { list = true }
             }
         }
+        if (idle) Column(Modifier.fillMaxSize().background(Color.Black.copy(.82f)).clickable { idle = false; used = nowMs() }.padding(32.dp), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            Text("Escáner en pausa", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black); Text("La cámara descansa para no calentar tu teléfono. Toca la pantalla para seguir.", color = Color.White, textAlign = TextAlign.Center) }
         if (list) TrayList(app, tray, { list = false }, { edit = it; loadPrints(tray.items[it].n) }) { saving = true }
     }
     edit?.let { at -> tray.items.getOrNull(at)?.let { i -> ItemSheet(app, i, known[i.n], { edit = null }) { n -> tray.change(at, n); if (last?.same(i) == true) last = n; edit = null } } ?: run { edit = null } }

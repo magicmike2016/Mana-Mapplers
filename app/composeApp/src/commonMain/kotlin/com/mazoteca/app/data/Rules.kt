@@ -102,12 +102,17 @@ class Index(val store: Store) {
 
 /* ---------- cambios: siempre devuelven una Store nueva ---------- */
 
-fun Store.addCard(c: Card): Store {
+fun Store.addCard(c: Card): Store = addCards(listOf(c))
+
+/** Agrega muchas de una vez: las reglas de los decks se revisan al final y no carta por carta. */
+fun Store.addCards(l: List<Card>): Store { val m = LinkedHashMap(cards); for (c in l) m.put(c); return copy(cards = m).reconcile() }
+
+private fun MutableMap<String, Card>.put(c: Card) {
     val id = cardId(c)
     val ex = (c.lang != null && c.lang != "en") || (c.cond != null && c.cond != "NM")
-    val cur = cards[id]
+    val cur = this[id]
     val nc = if (cur != null) cur.copy(q = cur.q + c.q) else c.copy(s = c.s.uppercase(), lang = if (ex) c.lang ?: "en" else null, cond = if (ex) c.cond ?: "NM" else null)
-    return copy(cards = cards + (id to nc)).reconcile()
+    this[id] = nc
 }
 
 fun Store.setQty(id: String, q: Int): Store {

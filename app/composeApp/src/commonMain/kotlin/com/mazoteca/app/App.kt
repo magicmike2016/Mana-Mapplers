@@ -69,7 +69,10 @@ fun App() {
     val stack = remember { mutableStateListOf<Route>() }
     LaunchedEffect(Unit) { app.refreshPrices(); delay(4000); if (app.library.info != null) app.library.check() }
     // al abrir o volver a la app se revisa si hay cambios hechos en otro lado
-    OnResume { app.sync.soon(); app.refreshPrices() }
+    val lock = remember { AppLock() }
+    OnResume { lock.back(); app.sync.soon(); app.refreshPrices() }
+    OnLeave({ lock.away() }) { lock.stopped() }
+    LaunchedEffect(Unit) { if (Vault.rescued) { Vault.rescued = false; app.toast = AppState.Toast("El archivo de tu colección estaba dañado. Recuperé la última copia buena.", false) } }
 
     // cada pantalla recuerda su búsqueda y hasta dónde bajaste mientras siga abierta
     val holder = rememberSaveableStateHolder(); val ids = remember { mutableStateListOf<Int>() }; val seq = remember { intArrayOf(0) }
@@ -83,10 +86,11 @@ fun App() {
     PlatformBack(enabled = stack.isNotEmpty() || (tab != Tab.Inicio && app.account != null)) { if (stack.isNotEmpty()) back() else { app.selecting = false; tab = Tab.Inicio } }
 
     MazoTheme {
+        if (lock.locked) { LockScreen(lock, true); return@MazoTheme }
         if (app.account == null) { Surface(color = Ink.bg, contentColor = Ink.ink, modifier = Modifier.fillMaxSize()) { Box(Modifier.safeDrawingPadding().hidesKeyboard()) { WelcomeScreen(app) } }; return@MazoTheme }
         ConflictDialog(app)
         val top = stack.lastOrNull()
-        Scaffold(
+        Box(Modifier.fillMaxSize()) { Scaffold(
             containerColor = Ink.bg,
             bottomBar = {
                 if (top == null && tab != Tab.Vidas) NavigationBar(containerColor = Ink.bg, tonalElevation = 0.dp) {
@@ -108,7 +112,7 @@ fun App() {
                         Tab.Coleccion -> CollectionScreen(app, nav)
                         Tab.Decks -> DecksScreen(app, nav)
                         Tab.Vidas -> LifeScreen(app, onHistory = { go(Route.History) }, onExit = { tab = Tab.Inicio })
-                        Tab.Mas -> MoreScreen(app, nav)
+                        Tab.Mas -> MoreScreen(app, nav, lock)
                     }
                     is Route.DeckView -> DeckScreen(app, nav, top)
                     is Route.CommanderPick -> CommanderPickScreen(app, nav, top.id)
@@ -134,6 +138,7 @@ fun App() {
                 } }
             }
         }
+            if (lock.covered) LockScreen(lock, false) }
     }
 }
 
@@ -155,3 +160,5 @@ private fun ToastHost(app: AppState) {
 
 /** Cada vez que la app se abre o vuelve al frente. */
 @Composable expect fun OnResume(f: () -> Unit)
+/** Cuando deja de estar al frente ([pause]) y cuando ya no se ve ([stop]). */
+@Composable expect fun OnLeave(pause: () -> Unit, stop: () -> Unit)

@@ -41,6 +41,6 @@ class Tray {
 
 fun Store.saveScans(l: List<ScanItem>, d: ScanDest): Store {
     val x = Index(this); val names = l.associateWith { x.name[keyOf(it.n)] ?: it.n }; var s = this
-    if (d.deck == null || d.also) for (i in l) s = s.addCard(Card(names[i]!!, i.s, i.sn, i.c, i.f, i.q, i.lang, i.cond))
+    if (d.deck == null || d.also) s = s.addCards(l.map { i -> Card(names[i]!!, i.s, i.sn, i.c, i.f, i.q, i.lang, i.cond) })
     return if (d.deck == null) s else s.addAll(d.deck, l.map { DeckCard(names[it]!!, it.q, d.sec) })
 }

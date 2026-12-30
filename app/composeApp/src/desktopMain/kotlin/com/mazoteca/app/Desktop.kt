@@ -11,4 +11,8 @@ object DesktopBack { val all = mutableListOf<() -> Unit>(); fun press(): Boolean
     if (enabled) androidx.compose.runtime.DisposableEffect(Unit) { val h = { f() }; DesktopBack.all += h; onDispose { DesktopBack.all -= h } }
 }
 
-@Composable actual fun OnResume(f: () -> Unit) = LaunchedEffect(Unit) { f() }
+@Composable actual fun OnResume(f: () -> Unit) { DesktopLife.resume = f; LaunchedEffect(Unit) { f() } }
+
+/** En las pruebas se llaman a mano. */
+object DesktopLife { var pause: () -> Unit = {}; var stop: () -> Unit = {}; var resume: () -> Unit = {} }
+@Composable actual fun OnLeave(pause: () -> Unit, stop: () -> Unit) { DesktopLife.pause = pause; DesktopLife.stop = stop }

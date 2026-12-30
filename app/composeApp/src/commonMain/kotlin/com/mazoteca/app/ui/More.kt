@@ -21,29 +21,30 @@ import com.mazoteca.app.*
 import com.mazoteca.app.data.*
 
 @Composable
-fun MoreScreen(app: AppState, nav: Nav) {
+fun MoreScreen(app: AppState, nav: Nav, lock: AppLock) {
     val x = app.x
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Más", fontSize = 28.sp, fontWeight = FontWeight.Black)
         AccountCard(app)
+        SecurityCard(app, lock)
         listOf(Triple(Route.Build, "Arma tu mazo", "Elige comandante y bracket, y arma 100 cartas con lo que tienes"), Triple(Route.Ideas, "Ideas de Commander", "Top de torneos y decks oficiales con tus cartas libres"), Triple(Route.SimPick, "Simulador de partida", "Prueba la mano inicial y los primeros 8 turnos de un deck")).forEach { (k, t, s) ->
-            Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
+            Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
         }
         listOf(Triple("choques", "Choques", "Cartas que piden dos o más decks y no te alcanzan · ${x.clashes().size}"),
             Triple("faltantes", "Faltantes", "Tu lista de compra con precios · ${x.missing(false).size}"),
             Triple("dobles", "Dobles", "Copias de más · ${x.doubles().size}")).forEach { (k, t, s) ->
-            Card(Modifier.fillMaxWidth().clickable { nav.go(Route.List(k)) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) {
+            Card(Modifier.fillMaxWidth().clickable { nav.go(Route.List(k)) }, colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) {
                 Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) }
             }
         }
-        Card(Modifier.fillMaxWidth().clickable { nav.go(Route.Import) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) {
+        Card(Modifier.fillMaxWidth().clickable { nav.go(Route.Import) }, colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) {
             Column(Modifier.padding(16.dp)) { Text("Importar y respaldo", fontWeight = FontWeight.Bold, fontSize = 18.sp); Status("Archivo CSV, lista pegada, deck compartido o respaldo") }
         }
         listOf(Triple(Route.Prices, "Precios en el tiempo", "Cuánto vale tu colección y qué cartas suben o bajan"), Triple(Route.History, "Historial de partidas", "Quién gana, con qué comandante y cuánto duran")).forEach { (k, t, s) ->
-            Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
+            Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
         }
         val lib = app.library; val li = lib.info
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface)) { Column(Modifier.padding(16.dp)) {
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) { Column(Modifier.padding(16.dp)) {
             Text("Librería del escáner", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Status(if (li == null) "Se guarda en tu teléfono para reconocer cartas por su dibujo y sin internet. Pesa unos 4 MB." else "${li.prints / 1000} mil ediciones · ${li.size / 100_000 / 10.0} MB · versión del ${li.date.split('-').let { d -> d.reversed().joinToString("/") }}. Se actualiza sola cada semana.")
             if (lib.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 10.dp), color = Ink.acc, trackColor = Ink.line)
@@ -150,7 +151,7 @@ fun ImportScreen(app: AppState, nav: Nav) {
                 if (looksCsv(t)) { csv = t; return@Primary }
                 val p = parseList(t, all = true)
                 if (p.cards.isEmpty()) { msg = "No encontré cartas en el texto." to false; return@Primary }
-                app.change("${plural(p.cards.sumOf { it.q }, "carta agregada", "cartas agregadas")}.") { s -> p.cards.fold(s) { a, c -> a.addCard(Card(c.n, c.set, "", c.num, c.f, c.q)) } }
+                app.change("${plural(p.cards.sumOf { it.q }, "carta agregada", "cartas agregadas")}.") { s -> s.addCards(p.cards.map { c -> Card(c.n, c.set, "", c.num, c.f, c.q) }) }
                 nav.back()
             }
             Status("Si pegas un respaldo de la web, reemplaza lo que tienes en este teléfono. Puedes deshacerlo justo después.")

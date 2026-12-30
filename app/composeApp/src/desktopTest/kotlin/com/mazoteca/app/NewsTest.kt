@@ -81,4 +81,22 @@ class NewsTest {
         // al volver no reaparece la partida ya guardada; empieza otra desde el menú
         onNodeWithContentDescription("Regresar").performClick(); waitForIdle(); onNodeWithText("Empezar").performScrollTo().performClick(); waitForIdle(); onNodeWithContentDescription("Menú de la partida").performClick(); waitForIdle(); onNodeWithText("Terminar partida").performClick(); waitForIdle(); onNodeWithText("Guardar partida").assertIsNotEnabled(); onNodeWithText("Empate o sin ganador").performClick(); onNodeWithText("Guardar partida").performClick(); waitForIdle(); assertEquals(-1, Matches.load()[0].win)
     }
+
+    @Test fun appLock() = runDesktopComposeUiTest(780, 1688) {
+        mock(false); Files.write("mazoteca.json", json.encodeToString(Store.serializer(), Store().addCard(Card("Sol Ring", "C21", "Commander 2021", "263")))); DeviceLock.ok = false; Files.write("candado.txt", "1")
+        start(); waitForIdle(); onNodeWithText("Está bloqueada para cuidar tu colección.").assertExists(); onNodeWithText("Inicio").assertDoesNotExist(); shot("n7-candado")
+        DeviceLock.ok = true; onNodeWithText("Desbloquear").performClick(); waitForIdle(); onNodeWithText("Inicio").assertExists()
+        // al salir se tapa; si vuelve pronto no pide nada
+        runOnIdle { DesktopLife.pause(); DesktopLife.stop() }; waitForIdle(); onNodeWithText("Está bloqueada para cuidar tu colección.").assertDoesNotExist(); onAllNodesWithText("Mazoteca").assertCountEquals(2)
+        runOnIdle { DesktopLife.resume() }; waitForIdle(); onAllNodesWithText("Mazoteca").assertCountEquals(1)
+        onNodeWithText("Más").performClick(); waitForIdle(); onNodeWithText("Seguridad").performScrollTo(); shot("n8-seguridad"); DeviceLock.ok = false; onNode(isToggleable()).performClick(); waitForIdle(); onNodeWithText("No se pudo comprobar que eres tú. No cambió nada.").assertExists(); assertEquals("1", Files.read("candado.txt"))
+        DeviceLock.ok = true; onNode(isToggleable()).performClick(); waitForIdle(); assertEquals("0", Files.read("candado.txt"))
+    }
+    @Test fun damagedFileIsRescued() {
+        mock(false); val s = Store().addCard(Card("Sol Ring", "C21", "Commander 2021", "263", q = 3)); val t = json.encodeToString(Store.serializer(), s)
+        Files.write("mazoteca.json", t); assertEquals(s, Vault.load("mazoteca.json")); Files.write("mazoteca.json", t.take(40)); assertEquals(s, Vault.load("mazoteca.json")); assertTrue(Vault.rescued); Vault.rescued = false
+        assertEquals(t.take(40), Files.read("mazoteca.json.danado")); assertEquals(s, Vault.load("mazoteca.json")); assertFalse(Vault.rescued)
+        // vacío a propósito (al pasar a una cuenta de Google) no es un daño
+        Files.write("mazoteca.json", ""); assertTrue(Vault.load("mazoteca.json").isEmpty()); assertFalse(Vault.rescued)
+    }
 }

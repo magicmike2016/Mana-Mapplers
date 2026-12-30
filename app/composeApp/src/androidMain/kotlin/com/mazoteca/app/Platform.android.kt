@@ -15,3 +15,6 @@ fun mapLang(l: String, tag: String): String = when {
 }
 
 @Composable actual fun OnResume(f: () -> Unit) = LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { f() }
+
+
+@Composable actual fun OnLeave(pause: () -> Unit, stop: () -> Unit) { LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { pause() }; LifecycleEventEffect(Lifecycle.Event.ON_STOP) { stop() } }
