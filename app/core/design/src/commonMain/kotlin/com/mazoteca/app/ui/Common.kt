@@ -84,7 +84,7 @@ fun DeckPicker(app: AppState, title: String, except: String?, onClose: () -> Uni
     if (ds.isEmpty()) Text(tr("No tienes otro deck."))
     ds.forEach { d -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Status(tr(d.fmt)) }
-        if (d.fmt == "Commander") TextButton(onClick = { onPick(d.id, "S") }) { Text(tr("A posibles")) }
+        if (d.f.hasLead) TextButton(onClick = { onPick(d.id, "S") }) { Text(tr("A posibles")) }
         Button(onClick = { onPick(d.id, "") }) { Text(tr("Al deck")) }
     } }
 }

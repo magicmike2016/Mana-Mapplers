@@ -132,7 +132,7 @@ private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Bo
             if (own > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(14.dp)) {
                 Text(tr("Tienes {0}", own), fontWeight = FontWeight.Bold)
                 val us = x.used[k].orEmpty()
-                Status((if (free > 0) "${free} ${if (free == 1) tr("libre") else tr("libres")}" else tr("Todas en uso")) + if (us.isNotEmpty()) tr(" · En uso en ") + us.joinToString { "${it.deck.name}${if (it.q > 1) " (${it.q})" else ""}" } else "")
+                Status((if (free > 0) "${free} ${if (free == 1) tr("libre") else tr("libres")}" else tr("Todas en uso")) )
                 ps.forEach { (id, c) ->
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = Ink.line)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -145,6 +145,14 @@ private fun CardBody(app: AppState, nav: Nav, r: CardRef, tr: Boolean, onTr: (Bo
                         Text("${c.q}", fontWeight = FontWeight.Bold)
                         IconButton(onClick = { app.change(null) { it.setQty(id, c.q + 1) } }) { Icon(Icons.Default.Add, tr("Una copia más")) }
                     }
+                }
+            }
+            // aquí sí van todos los decks: los que la tienen metida y los que solo la piden
+            val inn = x.used[k].orEmpty(); val want = x.decks.filter { d -> inn.none { it.deck.id == d.id } && d.cards.any { keyOf(it.n) == k } }
+            if (k !in BASIC && inn.size + want.size > 0) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(14.dp)) {
+                Text(tr("Está en {0}", plural(inn.size + want.size, tr("deck"), tr("decks"))), fontWeight = FontWeight.Bold)
+                (inn.map { it.deck to if (it.q > 1) tr("Usa {0} copias tuyas", it.q) else tr("Usa tu copia") } + want.map { d -> d to if (d.built) tr("La pide, pero le falta") else tr("En su lista, sin armar") }).forEach { (d, t) ->
+                    Row(Modifier.fillMaxWidth().clickable { nav.go(Route.DeckView(d.id)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(deckColor(d))); Column(Modifier.padding(start = 10.dp)) { Text(d.name, fontWeight = FontWeight.SemiBold); Status(t) } }
                 }
             }
             Primary(tr("Agregar copia"), Modifier.fillMaxWidth()) { nav.go(Route.AddCard(name)) }

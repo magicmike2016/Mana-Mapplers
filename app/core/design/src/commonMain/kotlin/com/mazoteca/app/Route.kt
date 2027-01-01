@@ -40,7 +40,9 @@ sealed interface Route {
     data object Ideas : Route
     data object SimPick : Route
     data class Simulate(val id: String) : Route { var model: Any? = null }
-    data object Build : Route
+    /** [cmd]: comandante ya elegido, al venir de una idea. */
+    data class Build(val cmd: String = "") : Route
+    data class AutoSim(val id: String) : Route { var model: Any? = null }
     data class TopFor(val card: String) : Route { var rows: kotlin.collections.List<TopRow>? = null }
     data class Album(val code: String) : Route { var model: Any? = null }
     data class Rename(val key: String) : Route

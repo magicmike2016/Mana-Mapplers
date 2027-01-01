@@ -8,6 +8,7 @@ import kotlin.test.*
 
 /** Compara la app con resultados que calculó el código de la web. Se salta si no está el archivo de comparación. */
 class ParityTest {
+
     private val pre by lazy { json.decodeFromString(ListSerializer(PreDeck.serializer()), File("../../docs/commander-decks.json").readText()) }
     private fun JsonElement?.s() = this!!.jsonPrimitive.content
     private fun JsonElement?.l() = this!!.jsonArray.map { it.s() }
@@ -21,11 +22,9 @@ class ParityTest {
         for (c in j["cases"]!!.jsonArray.map { it.jsonObject }) {
             val cmd = c["cmd"].s(); val st = json.decodeFromJsonElement(Store.serializer(), c["store"]!!); val x = Index(st); val d = st.decks["d"]!!
             val fit = Fit(keyOf(cmd), info[keyOf(cmd)]!!, json.decodeFromJsonElement(Profile.serializer(), c["prof"]!!), pre, c["pop"].l(), info)
-            c["arm"]!!.jsonArray.forEachIndexed { i, w -> val o = w.jsonObject; val only = (o["only"] as? JsonArray)?.l()?.toSet(); val p = buildDeck(i % 5 + 1, x, fit, only, "Prueba"); assertEquals(o["note"].s(), p.note); assertEquals(o["name"].s(), p.name); assertEquals(o["from"].s(), p.from); assertEquals(o["cards"].l(), p.cards.map { "${it.q} ${it.n} ${it.s}" }, "$cmd B${i + 1}"); assertEquals(o["must"].l().toSet(), p.must); assertEquals(o["sug"].l().toSet(), p.sug); assertEquals(100, p.cards.sumOf { it.q }) }
-            val rules = commanderRules(d, x, info).issues; val wr = c["rules"]!!.jsonArray.map { it.jsonArray }; assertEquals(wr.map { it[0].s() }, rules.map { it.text }); assertEquals(wr.map { it[1].l() }, rules.map { it.cards })
+            // desde la 0.13 la app arma y recomienda con su propio criterio (tema y presupuesto): aquí solo se revisa que respete las reglas
+            for (br in 1..5) { val p = buildDeck(br, x, fit); assertEquals(100, p.cards.sumOf { it.q }); if (br <= 2) assertEquals(0, bracketOf(p.cards, info).gc.size) }
             val b = bracketOf(d.main(), info); assertEquals(c["br"].l(), listOf("${b.n}", b.label, b.why, "${b.gc.size}"))
-            val id = ideasFor(d, x, fit); val wi = c["ideas"]!!.jsonObject; assertEquals(wi["own"].l(), id.own.map { it.k + "|" + it.why }); assertEquals(wi["buy"].l(), id.buy.map { it.k + "|" + it.why })
-            val sw = swapsFor(d, x, fit, swapCandidates(d, x, true)); assertEquals(c["swaps"]!!.jsonArray.map { it.l() }, sw.list.map { listOf(it.out, it.into, if (it.side) "side" else "col", it.whyIn, it.whyOut) })
             val back = readShare(c["link"].s())!!; assertEquals(d.cards, back.cards); assertEquals(d.name, back.name); assertEquals(d.cards, readShare(shareLink(d))!!.cards)
         }
         val v = parseCsv(j["csv"].s()); val o = j["csvR"]!!.jsonObject; assertTrue(looksCsv(j["csv"].s())); assertEquals(o["cards"].l(), v.cards.map { listOf(it.n, it.q, it.s, it.sn, it.c, it.f).joinToString("|") }); assertEquals(1, v.decks.size); assertEquals(4, v.lists)

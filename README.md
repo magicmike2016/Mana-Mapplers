@@ -25,6 +25,7 @@ La función no recibe datos. La base decide cuándo hay algo que descargar, así
 ## Cómo está organizada la app
 
 - `app/core/data`: datos, reglas, precios, Google Drive, seguridad y textos (`Text.kt` y `English.kt`). No tiene pantallas.
+- Dentro de `core/data`: `Formats.kt` (reglas de cada formato), `Themes.kt` (de qué trata una carta), `Builder.kt` (armar mazos con presupuesto e ideas de comandantes) y `AutoSim.kt` (simulación automática).
 - `app/core/design`: colores, botones, rutas y piezas que comparten las pantallas.
 - `app/feature/scanner`, `app/feature/life`, `app/feature/cards`: escáner, contador de vidas, y colección con decks. No se conocen entre sí; se abren por rutas (`Route.kt`).
 - `app/composeApp`: une todo en Android y iPhone. También tiene las pruebas.

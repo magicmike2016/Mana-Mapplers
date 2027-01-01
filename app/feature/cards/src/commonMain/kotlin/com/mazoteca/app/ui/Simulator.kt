@@ -32,7 +32,7 @@ class SimModel(private val app: AppState, val id: String) {
     var free by mutableStateOf(true); var first by mutableStateOf(true)
     val info get() = app.oracle.info
     fun start() = app.scope.launch {
-        val d = deck ?: return@launch; busy = true; offline = false; free = d.fmt == "Commander"; first = d.fmt == "Commander"
+        val d = deck ?: return@launch; busy = true; offline = false; free = d.f.hasLead; first = d.f.hasLead
         try { app.oracle.load(d.cards.map { it.n }) { a, b -> step = tr("Revisando cartas: {0} de {1}…", a, b) } } catch (e: CancellationException) { throw e } catch (e: Exception) { offline = d.cards.any { keyOf(it.n) !in info } }
         busy = false; again()
     }
@@ -47,10 +47,13 @@ class SimModel(private val app: AppState, val id: String) {
 fun SimPickScreen(app: AppState, nav: Nav) = Column(Modifier.fillMaxSize()) {
     Bar(tr("Simulador de partida"), nav.back)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        var auto by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(tr("Juego yo"), !auto) { auto = false }; Pill(tr("Automática"), auto) { auto = true } }
+        Status(if (auto) tr("La app juega sola de 1 a 1,000 partidas y te recomienda cambios.") else tr("Tú decides cada jugada de los primeros 8 turnos."))
         Status(tr("Elige un deck. No hace falta que esté armado ni que tengas las cartas."))
         val ds = app.x.decks.filter { it.cards.isNotEmpty() }
         if (ds.isEmpty()) Text(tr("Todavía no tienes decks con cartas."))
-        ds.forEach { d -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.surface).clickable { nav.go(Route.Simulate(d.id)) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        ds.forEach { d -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.surface).clickable { nav.go(if (auto) Route.AutoSim(d.id) else Route.Simulate(d.id)) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             commanderOf(d)?.let { CardPic(app.imageFor(it.n), it.n, Modifier.width(44.dp).padding(end = 0.dp)); Spacer(Modifier.width(12.dp)) }
             Column { Text(d.name, fontWeight = FontWeight.Bold); Status("${tr(d.fmt)} · ${plural(d.main().sumOf { it.q }, tr("carta"), tr("cartas"))}") }
         } }
@@ -112,7 +115,7 @@ fun SimScreen(app: AppState, nav: Nav, r: Route.Simulate) {
                     }
                     Status(tr("Quedan {0} cartas en el mazo.", s.lib.size))
                 }
-                SimPhase.End -> Summary(s, d.fmt == "Commander", info)
+                SimPhase.End -> Summary(s, d.f.hasLead, info)
             }
             Spacer(Modifier.height(16.dp))
         }

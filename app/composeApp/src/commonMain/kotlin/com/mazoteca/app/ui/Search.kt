@@ -72,7 +72,7 @@ fun SearchResults(app: AppState, nav: Nav, q: String) {
             x.decks.forEach { d -> val n = d.cards.filter { keyOf(it.n) == keyOf(c.name) }.sumOf { it.q }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Column(Modifier.weight(1f)) { Text(d.name, fontWeight = FontWeight.Bold); Status(if (n > 0) tr("Ya lleva {0}", n) else tr(d.fmt), if (n > 0) Ink.ok else Ink.mut) }
-                    TextButton(onClick = { put(d.id, d.name, "S") }) { Text(if (d.fmt == "Commander") tr("A posibles") else tr("A sideboard")) }; Button(onClick = { put(d.id, d.name, "") }) { Text(tr("Al deck")) } } }
+                    TextButton(onClick = { put(d.id, d.name, "S") }) { Text(if (d.f.hasLead) tr("A posibles") else tr("A sideboard")) }; Button(onClick = { put(d.id, d.name, "") }) { Text(tr("Al deck")) } } }
             if (name == null) Secondary(tr("Crear un deck nuevo"), Modifier.fillMaxWidth()) { name = "" }
             else { OutlinedTextField(name!!, { name = it.take(80) }, Modifier.fillMaxWidth(), label = { Text(tr("Nombre del deck")) }, singleLine = true, keyboardOptions = DoneKey)
                 Primary(tr("Crear y agregar"), Modifier.fillMaxWidth()) { val d = Deck(newId(), name!!.trim().ifEmpty { tr("Deck nuevo") }, col = x.decks.size % DECK_COLORS.size); put(d.id, d.name, "", d) } }

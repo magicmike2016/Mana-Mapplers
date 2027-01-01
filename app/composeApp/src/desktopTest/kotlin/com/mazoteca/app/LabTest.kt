@@ -139,8 +139,8 @@ class LabTest {
     }
 
     @Test fun ideasAndTournament() = runDesktopComposeUiTest(780, 1688) {
-        mock(seed()); start(); tap("Ideas"); wait("Tienes libre al comandante"); wait("Goblins de caja"); shot("g1-ideas"); tap("Krenko, Mob Boss"); wait("3 ganadas"); shot("g2-torneo"); back()
-        wait("Goblins de caja"); tap("Goblins de caja"); wait("Pasar a mis decks"); back()
+        mock(seed()); start(); tap("Ideas"); wait("Comandantes para tus cartas libres"); tap("Torneos"); wait("Tienes libre al comandante"); shot("g1-ideas"); tap("Krenko, Mob Boss"); wait("3 ganadas"); shot("g2-torneo"); back()
+        tap("Mazos oficiales"); wait("Goblins de caja"); tap("Goblins de caja"); wait("Pasar a mis decks"); back(); tap("Torneos")
         onAllNodes(hasSetTextAction()).onFirst().performTextInput("Sol Ring"); onNodeWithContentDescription("Buscar comandantes").performClick(); wait("La usa en 12 de 20"); shot("g3-carta")
     }
 
@@ -158,7 +158,7 @@ class LabTest {
     }
 
     @Test fun offlineSaysSo() = runDesktopComposeUiTest(780, 1688) {
-        mock(seed()); offline = true; start(); tap("Ideas"); wait("No se pudo consultar el top"); back(); tab("Decks"); tap("Goblins"); wait("de reglas · Ver"); tap("Análisis"); waitUntil(timeoutMillis = 40_000) { has("No se pudo conectar con Scryfall") }; offline = false; tap("Reintentar"); wait("Bracket estimado")
+        mock(seed()); offline = true; start(); tap("Ideas"); tap("Torneos"); wait("No se pudo consultar el top"); back(); tab("Decks"); tap("Goblins"); wait("de reglas · Ver"); tap("Análisis"); waitUntil(timeoutMillis = 40_000) { has("No se pudo conectar con Scryfall") }; offline = false; tap("Reintentar"); wait("Bracket estimado")
     }
 
     @Test fun wrongName() = runDesktopComposeUiTest(780, 1688) {

@@ -56,7 +56,7 @@ fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
     val qk = keyOf(q)
     val list = if (mine) remember(x, qk, onlyFree) { x.own.keys.filter { k -> qk.split(' ').all { it in k } && (!onlyFree || x.free(k) > 0) }.sorted().map { Found(it, x.nameOf(it), null, null) } }
         else res.map { Found(keyOf(it.name), x.name[keyOf(it.name)] ?: it.name, it.img("small"), it) }
-    val side = if (d.fmt == "Commander") tr("Posibles cartas") else "Sideboard"
+    val side = d.f.sideName
 
     Column(Modifier.fillMaxSize()) {
         Bar(tr("Agregar a {0}", d.name), nav.back) { TextButton(onClick = { focus.clearFocus(); nav.back() }) { Text(tr("Listo"), color = Ink.acc, fontWeight = FontWeight.Bold) } }
@@ -65,7 +65,7 @@ fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
                 trailingIcon = { if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Close, tr("Borrar búsqueda")) } }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(tr("Mi colección"), mine) { mine = true }; Pill(tr("Todas las cartas"), !mine) { mine = false }; if (mine) Pill(tr("Solo libres"), onlyFree) { onlyFree = !onlyFree } }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Status(tr("Van a:"), Ink.mut); Pill("Deck", sec == "") { sec = "" }; Pill(side, sec == "S") { sec = "S" }; if (d.fmt == "Commander") Pill(tr("Comandante"), sec == "C") { sec = "C" }
+                Status(tr("Van a:"), Ink.mut); Pill("Deck", sec == "") { sec = "" }; Pill(side, sec == "S") { sec = "S" }; if (d.f.hasLead) Pill(tr("Comandante"), sec == "C") { sec = "C" }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink.acc, trackColor = Ink.surface)
         }
@@ -84,7 +84,7 @@ fun DeckAddScreen(app: AppState, nav: Nav, id: String) {
                     CardPic(r.img ?: app.imageFor(r.n), r.n, Modifier.width(46.dp).clickable { nav.go(Route.CardView(r.k, fromDeck = id)) })
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(r.n, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val use = x.used[r.k].orEmpty().joinToString { it.deck.name }
+                        val use = deckNames(x.used[r.k].orEmpty())
                         Status(if (own == 0) tr("No la tienes") + (app.mxn(r.sc?.prices?.usd?.toDoubleOrNull())?.let { " · $it" } ?: "") else if (fr > 0) tr("Tienes {0}, {1}", own, plural(fr, tr("libre"), tr("libres"))) else tr("Tienes {0}, en {1}", own, use), if (own == 0) Ink.mut else if (fr > 0) Ink.ok else Ink.hot)
                         if (elsewhere > 0) Status(tr("Ya está en otra sección de este deck"))
                     }

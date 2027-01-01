@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 /** Versión de la app. Debe ser igual a versionName en composeApp/build.gradle.kts; una prueba lo revisa. */
-const val APP_VERSION = "0.12.0"
+const val APP_VERSION = "0.13.0"
 
 /** "Android 15 · Google Pixel 8", sin nada que identifique a la persona. */
 expect fun deviceInfo(): String

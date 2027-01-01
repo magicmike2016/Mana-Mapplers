@@ -29,6 +29,14 @@ fun Store.swap(id: String, out: String, inName: String): Store {
     return moveInDeck(id, o.n, "", "S", 1).takeFromDeck(id, inName, 1, "S").addToDeck(id, inName, 1, "")
 }
 
+/** Cambia [q] copias de una carta por otra. Con comandante, la que sale se queda en posibles cartas. */
+fun Store.replaceIn(id: String, out: String, inName: String, q: Int): Store {
+    val d = decks[id] ?: return this; val o = d.cards.firstOrNull { keyOf(it.n) == out && it.s == "" } ?: return this; val n = minOf(q, o.q)
+    return (if (d.f.hasLead && out !in BASIC) moveInDeck(id, o.n, "", "S", n) else takeFromDeck(id, o.n, n, "")).takeFromDeck(id, inName, n, "S").addToDeck(id, inName, n, "")
+}
+/** Los decks donde está una carta, máximo [max] para que la lista no crezca sin fin. */
+fun deckNames(l: List<Use>, max: Int = 3) = l.take(max).joinToString { it.deck.name } + if (l.size > max) tr(" y {0} más", l.size - max) else ""
+
 /** Lo que un deck tendría que tomar de otros decks armados, y lo que no hay. */
 data class Take(val k: String, val from: Deck, val q: Int)
 data class BuildPlan(val ready: Int, val total: Int, val take: List<Take>, val miss: List<Pair<String, Int>>)
@@ -54,8 +62,8 @@ fun Store.haveCards(id: String, l: List<Pair<String, Int>>): Store {
     return s.copy(decks = s.decks + (id to d.copy(alloc = al)))
 }
 /** Mete una copia al deck: libre, o la trae de otro deck. */
-fun Store.putCard(id: String, k: String): Store {
-    val x = Index(this); val from = if (x.free(k) > 0) null else x.used[k].orEmpty().firstOrNull { it.deck.id != id }?.deck ?: return this
+fun Store.putCard(id: String, k: String, source: String? = null): Store {
+    val x = Index(this); val from = if (source == null && x.free(k) > 0) null else x.used[k].orEmpty().filter { it.deck.id != id }.let { l -> l.firstOrNull { it.deck.id == source } ?: l.firstOrNull() }?.deck ?: return this
     val s = if (from != null) release(listOf(Take(k, from, 1))) else this; val d = s.decks[id] ?: return this
     return s.copy(decks = s.decks + (id to d.copy(alloc = d.alloc + (k to (d.alloc[k] ?: 0) + 1)))).reconcile()
 }

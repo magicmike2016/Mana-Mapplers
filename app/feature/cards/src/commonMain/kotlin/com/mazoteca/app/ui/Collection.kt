@@ -39,21 +39,26 @@ fun CollectionScreen(app: AppState, nav: Nav) {
     var flt by rememberSaveable { mutableStateOf("all") }
     var bySet by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    var f by remember { mutableStateOf(Filter.last) }; fun filter(v: Filter) { f = v; Filter.last = v }; var sheet by remember { mutableStateOf(false) }
+    val info = app.oracle.info; var load by remember { mutableStateOf<String?>(null) }; val detail = f.needsInfo || sheet
+    // tipo y color se consultan una vez y quedan guardados en el teléfono
+    LaunchedEffect(detail, x) { if (detail) try { app.oracle.load(x.own.keys.map { x.nameOf(it) }) { a, b -> load = tr("Revisando tus cartas: {0} de {1}…", a, b) }; load = null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { load = tr("Sin internet no se pudieron revisar todas tus cartas.") } }
     // colecciones plegadas: se recuerdan entre visitas
     var shut by remember { mutableStateOf(Files.read("plegadas.txt")?.split(',')?.toSet() ?: emptySet()) }
     fun fold(s: Set<String>) { shut = s; Files.write("plegadas.txt", s.joinToString(",")) }
     var sel by remember { mutableStateOf(setOf<String>()) }
     var toDeck by remember { mutableStateOf(false) }
     fun mode(on: Boolean) { picking = on; app.selecting = on; sel = emptySet() }
-    val groups = remember(app.store, q, flt, bySet) {
+    val worth = if (f.sort == Sort.High || f.sort == Sort.Low) app.prices else null
+    val groups = remember(app.store, q, flt, bySet, f, if (detail) info else null, worth) {
         val t = keyOf(q)
-        x.prints.keys.filter { k -> (flt == "all" || (flt == "free" && x.free(k) > 0) || (flt == "used" && x.inUse(k) > 0) || (flt == "foil" && x.prints[k]!!.any { it.second.f.isNotEmpty() })) }
+        x.prints.keys.filter { k -> (flt == "all" || (flt == "free" && x.free(k) > 0) || (flt == "used" && x.inUse(k) > 0) || (flt == "foil" && x.prints[k]!!.any { it.second.f.isNotEmpty() })) && f.ok(info[k], k) }
             .sortedBy { it }.flatMap { k ->
                 val byName = t.isEmpty() || k.contains(t)
                 x.prints[k]!!.map { it.second }.filter { byName || keyOf(it.sn).contains(t) || it.s.lowercase() == t }
                     .groupBy { groupKey(it) }.map { (gk, cs) -> Group(k, gk, cs.first(), cs.sumOf { it.q }) }
                     .sortedBy { it.card.sn.ifEmpty { "~" } }
-            }.let { l -> if (bySet) l.sortedWith(compareBy<Group> { it.card.sn.ifEmpty { it.card.s.ifEmpty { "~" } } }.thenBy { it.card.c.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 99999 }.thenBy { it.card.c }) else l }
+            }.let { l -> if (bySet) l.sortedWith(compareBy<Group> { it.card.sn.ifEmpty { it.card.s.ifEmpty { "~" } } }.thenBy { it.card.c.takeWhile { ch -> ch.isDigit() }.toIntOrNull() ?: 99999 }.thenBy { it.card.c }) else when (f.sort) { Sort.Name -> l; Sort.High -> l.sortedByDescending { app.usd(it.card) ?: -1.0 }; Sort.Low -> l.sortedBy { app.usd(it.card) ?: 1e9 }; Sort.Cost -> l.sortedBy { info[it.k]?.cmc ?: 99.0 } } }
     }
     val total = app.store.cards.values.sumOf { it.q }; val used = x.used.keys.sumOf { x.inUse(it) }
     val order = remember(groups) { groups.withIndex().associate { (it.value.k + "§" + it.value.gk) to it.index } }
@@ -75,13 +80,16 @@ fun CollectionScreen(app: AppState, nav: Nav) {
                     if (x.own.isNotEmpty()) Secondary(if (picking) tr("Listo") else tr("Seleccionar"), color = if (picking) Ink.acc else Ink.ink) { mode(!picking) }
                 }
                 OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(top = 12.dp), placeholder = { Text(tr("Buscar carta o edición")) }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, keyboardOptions = DoneKey)
-                LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    item { Pill(tr("Todas"), flt == "all") { flt = "all" } }
-                    item { Pill(tr("Libres"), flt == "free") { flt = "free" } }
-                    item { Pill(tr("En uso"), flt == "used") { flt = "used" } }
-                    item { Pill(tr("Por colección"), bySet) { bySet = !bySet } }
-                    item { Pill("Foil", flt == "foil") { flt = "foil" } }
+                Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill(if (f.count > 0) tr("Filtros · {0}", f.count) else tr("Filtros"), f.count > 0) { sheet = true }
+                    Pill(tr("Todas"), flt == "all") { flt = "all" }; Pill(tr("Libres"), flt == "free") { flt = "free" }; Pill(tr("En uso"), flt == "used") { flt = "used" }
+                    Pill(tr("Más caras primero"), f.sort == Sort.High && !bySet) { val on = f.sort == Sort.High && !bySet; bySet = false; filter(f.copy(sort = if (on) Sort.Name else Sort.High)) }
+                    if (f.sort == Sort.Low || f.sort == Sort.Cost) Pill(f.sort.label, !bySet) { filter(f.copy(sort = Sort.Name)) }
+                    Pill(tr("Por colección"), bySet) { bySet = !bySet }
+                    Pill("Foil", flt == "foil") { flt = "foil" }
                 }
+                if (f.count > 0) { Row(verticalAlignment = Alignment.CenterVertically) { Status(f.text(), Ink.acc, Modifier.weight(1f)); TextButton(onClick = { filter(Filter(sort = f.sort)) }) { Text(tr("Quitar filtros")) } }; Status(tr("{0} · {1}", plural(groups.sumOf { it.q }, tr("carta"), tr("cartas")), groups.mapNotNull { g -> app.usd(g.card)?.let { it * g.q } }.sum().let { app.mxn(it) ?: "" })) }
+                load?.let { Status(it) }
                 if (bySet && q.isBlank() && groups.isNotEmpty()) { val all = groups.map { it.card.s.uppercase().ifEmpty { "-" } }.toSet(); val open = all.any { it !in shut }
                     TextButton(onClick = { fold(if (open) shut + all else shut - all) }, contentPadding = PaddingValues(0.dp, 8.dp)) { Icon(if (open) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore, null); Spacer(Modifier.width(6.dp)); Text(if (open) tr("Ocultar todas") else tr("Mostrar todas")) } }
                 if (groups.isEmpty()) Text(if (x.own.isEmpty()) tr("Todavía no hay cartas.") else tr("Ninguna carta coincide."), color = Ink.mut, modifier = Modifier.padding(top = 16.dp))
@@ -121,6 +129,7 @@ fun CollectionScreen(app: AppState, nav: Nav) {
         }
     }
     }
+    if (sheet) FilterSheet(app, f, load, groups.size, { if (it.sort != f.sort && it.sort != Sort.Name) bySet = false; filter(it) }) { sheet = false }
     if (toDeck) DeckPicker(app, tr("Agregar {0} a un deck", plural(sel.map { it.substringBefore("§") }.distinct().size, tr("carta"), tr("cartas"))), null, { toDeck = false }) { to, sec ->
         val ks = sel.map { it.substringBefore("§") }.distinct().map { DeckCard(x.nameOf(it), 1, sec) }
         app.change(tr("{0} a {1}.", plural(ks.size, tr("carta agregada"), tr("cartas agregadas")), app.store.decks[to]?.name)) { it.addAll(to, ks) }; toDeck = false; mode(false)

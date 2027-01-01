@@ -40,7 +40,7 @@ fun DecksScreen(app: AppState, nav: Nav) {
                 Status(tr("Los armados ocupan cartas. Los que están en lista solo guardan la lista."))
                 Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Primary("+ Deck") { nav.go(Route.DeckEdit(null)) }
-                    Secondary(tr("Arma tu mazo")) { nav.go(Route.Build) }
+                    Secondary(tr("Arma tu mazo")) { nav.go(Route.Build()) }
                     Secondary(tr("Choques {0}", x.clashes().size)) { nav.go(Route.List("choques")) }
                 }
                 if (x.decks.isEmpty()) Text(tr("Todavía no tienes decks."), color = Ink.mut, modifier = Modifier.padding(top = 16.dp))
@@ -54,7 +54,7 @@ fun DecksScreen(app: AppState, nav: Nav) {
                 Status("${tr(d.fmt)}, ${plural(s.total, tr("carta"), tr("cartas"))}")
                 app.deckValue(d)?.let { Text(tr("Vale {0}", money(it.first)), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                 Status(st, c)
-                if (d.fmt == "Commander" && d.cards.isNotEmpty() && remember(d, app.oracle.info) { commanderRules(d, x, app.oracle.info).issues.isNotEmpty() }) Status(tr("⚠ Revisa reglas"), Ink.hot)
+                if (d.cards.isNotEmpty() && remember(d, app.oracle.info) { rulesOf(d, x, app.oracle.info).issues.isNotEmpty() }) Status(tr("⚠ Revisa reglas"), Ink.hot)
             }
         }
     }
@@ -78,13 +78,14 @@ fun DeckEditScreen(app: AppState, nav: Nav, id: String?) {
             OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(), label = { Text(tr("Nombre")) }, singleLine = true, keyboardOptions = DoneKey)
             Text(tr("Formato"), fontWeight = FontWeight.Bold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FORMATS.forEach { f -> Pill(tr(f), fmt == f) { fmt = f } } }
+            Status(fmtOf(fmt).about)
             Text(tr("Color de la caja"), fontWeight = FontWeight.Bold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DECK_COLORS.forEachIndexed { i, c -> Box(Modifier.size(40.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color(c)).clickable { col = i }.then(if (col == i) Modifier.padding(4.dp).clip(CircleShape).background(Ink.ink.copy(alpha = .35f)) else Modifier)) }
             }
-            OutlinedTextField(list, { list = it }, Modifier.fillMaxWidth().heightIn(min = 220.dp), label = { Text(tr("Lista de cartas (opcional)")) }, placeholder = { Text("Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring") })
+            OutlinedTextField(list, { list = it }, Modifier.fillMaxWidth().heightIn(min = 220.dp), label = { Text(tr("Lista de cartas (opcional)")) }, placeholder = { Text(if (fmtOf(fmt).hasLead) "Commander\n1 Krenko, Mob Boss\n\nDeck\n1 Sol Ring" else "Deck\n4 Lightning Bolt\n\nSideboard\n2 Smash to Smithereens") })
             if (d == null) Status(tr("Puedes dejarla vacía y agregar las cartas después, buscándolas o escaneándolas."))
-            Status(tr("Pega el texto que exportan ManaBox, Moxfield o Archidekt. Pon al comandante bajo una línea que diga Commander."))
+            Status(if (fmtOf(fmt).hasLead) tr("Pega el texto que exportan ManaBox, Moxfield o Archidekt. Pon al comandante bajo una línea que diga Commander.") else tr("Pega el texto que exportan ManaBox, Moxfield o Archidekt. El sideboard va bajo una línea que diga Sideboard."))
             if (d == null) { Text(tr("¿Cómo está hoy?"), fontWeight = FontWeight.Bold)
                 listOf(tr("Desarmado") to tr("Solo guarda la lista"), tr("Armado, con cartas que ya registré") to tr("Las marca en uso; toma solo copias libres"), tr("Armado, y sus cartas no están registradas") to tr("Las suma a tu colección y las marca en uso")).forEachIndexed { i, (t, u) ->
                     Row(Modifier.fillMaxWidth().clickable { built = i }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(built == i, null); Column(Modifier.padding(start = 10.dp)) { Text(t); Status(u) } } } }

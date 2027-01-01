@@ -57,7 +57,7 @@ fun keyOf(name: String): String {
 val BASIC = setOf("plains", "island", "swamp", "mountain", "forest", "wastes", "llanura", "isla", "pantano", "montana", "bosque")
 
 val DECK_COLORS = listOf(0xFFA63A2B, 0xFF1F6F8B, 0xFF7A4A1E, 0xFF3D4F8A, 0xFF8A2F5C, 0xFF4B5A60, 0xFF8A6200, 0xFF2F6B4F)
-val FORMATS = listOf("Commander", "Standard", "Pioneer", "Modern", "Legacy", "Pauper", "Otro")
+val FORMATS get() = FMTS.map { it.id }
 
 fun cardId(c: Card): String {
     val s = c.s.uppercase()

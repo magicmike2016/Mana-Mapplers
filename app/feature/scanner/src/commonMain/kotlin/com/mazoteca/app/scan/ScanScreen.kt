@@ -242,7 +242,7 @@ private fun SaveSheet(app: AppState, tray: Tray, deckId: String?, close: () -> U
         Choice(tr("Crear un deck nuevo"), null, fresh != null) { if (fresh == null) fresh = "" }
         if (fresh != null) { OutlinedTextField(fresh!!, { fresh = it.take(80) }, Modifier.fillMaxWidth(), label = { Text(tr("Nombre del deck")) }, singleLine = true, keyboardOptions = DoneKey); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Commander", cmdr) { cmdr = true }; Pill(tr("Otro formato"), !cmdr) { cmdr = false } } }
         app.x.decks.forEach { d -> Choice(d.name, tr(d.fmt), fresh == null && dest.deck == d.id) { fresh = null; dest = dest.copy(deck = d.id, sec = "") }
-            if (fresh == null && dest.deck == d.id) Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(tr("Al deck"), dest.sec == "") { dest = dest.copy(sec = "") }; Pill(if (d.fmt == "Commander") tr("Posibles cartas") else "Sideboard", dest.sec == "S") { dest = dest.copy(sec = "S") } } }
+            if (fresh == null && dest.deck == d.id) Row(Modifier.padding(start = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(tr("Al deck"), dest.sec == "") { dest = dest.copy(sec = "") }; Pill(d.f.sideName, dest.sec == "S") { dest = dest.copy(sec = "S") } } }
         if (toDeck) {
             HorizontalDivider(color = Ink.line); Text(tr("¿También en tu colección?"), fontWeight = FontWeight.Bold)
             Choice(tr("En el deck y en mi colección"), null, dest.also) { dest = dest.copy(also = true) }

@@ -33,7 +33,7 @@ import com.mazoteca.app.data.*
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
-private fun msg(e: Exception) = if (e is ScryfallError) e.message!! else e.message?.takeIf { it.isNotBlank() && !it.startsWith("HTTP") && "Exception" !in it && !it.contains("http", true) } ?: tr("No se pudo consultar. Revisa tu internet e intenta de nuevo.")
+internal fun msg(e: Exception) = if (e is ScryfallError) e.message!! else e.message?.takeIf { it.isNotBlank() && !it.startsWith("HTTP") && "Exception" !in it && !it.contains("http", true) } ?: tr("No se pudo consultar. Revisa tu internet e intenta de nuevo.")
 fun slug(n: String) = keyOf(n).replace(Regex("['’.,!?\"]"), "").replace(Regex("[^a-z0-9]+"), "-").trim('-')
 fun edhrec(n: String) = "https://edhrec.com/average-decks/" + slug(n)
 fun dec(v: Double, d: Int): String { val p = if (d == 1) 10 else 100; val r = (v * p).roundToInt(); return "${r / p}." + (r % p).toString().padStart(d, '0') }
@@ -41,9 +41,9 @@ fun dec(v: Double, d: Int): String { val p = if (d == 1) 10 else 100; val r = (v
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 @Composable
-private fun Head(t: String, sub: String? = null) = Column(Modifier.padding(top = 10.dp)) { Text(t, fontSize = 18.sp, fontWeight = FontWeight.Bold); sub?.let { Status(it) } }
+internal fun Head(t: String, sub: String? = null) = Column(Modifier.padding(top = 10.dp)) { Text(t, fontSize = 18.sp, fontWeight = FontWeight.Bold); sub?.let { Status(it) } }
 @Composable
-private fun Loading(t: String) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink.acc, trackColor = Ink.surface); Status(t) }
+internal fun Loading(t: String) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink.acc, trackColor = Ink.surface); Status(t) }
 @Composable
 fun TopDeckCredit() { val u = LocalUriHandler.current; Text("Data provided by TopDeck.gg", Modifier.clickable { u.openUri("https://topdeck.gg") }.padding(vertical = 6.dp), color = Ink.acc, fontSize = 13.sp) }
 @Composable
@@ -59,20 +59,21 @@ fun CardLinks(app: AppState, nav: Nav, names: List<String>) = @OptIn(Experimenta
 fun RulesPanel(app: AppState, nav: Nav, d: Deck) {
     var err by remember { mutableStateOf(false) }; var tries by remember { mutableStateOf(0) }
     LaunchedEffect(d.cards.map { it.n }.toSet(), tries) { err = false; try { app.oracle.load(d.cards.map { it.n }) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = true } }
-    val r = remember(d, app.x, app.oracle.info) { commanderRules(d, app.x, app.oracle.info) }
+    val r = remember(d, app.x, app.oracle.info) { rulesOf(d, app.x, app.oracle.info) }
     var open by rememberSaveable { mutableStateOf(true) }
-    if (d.main().isEmpty()) return
+    if (d.main().isEmpty() || d.f.id == "Otro") return
     Panel {
-        if (r.issues.isEmpty()) { if (r.pending) Status(if (err) tr("No se pudieron revisar las reglas sin internet.") else tr("Revisando las reglas de Commander…")) else Text(tr("✓ Cumple las reglas de Commander"), color = Ink.ok, fontWeight = FontWeight.Bold) }
+        if (r.issues.isEmpty()) { if (r.pending) Status(if (err) tr("No se pudieron revisar las reglas sin internet.") else tr("Revisando las reglas de {0}…", tr(d.fmt))) else Text(tr("✓ Cumple las reglas de {0}", tr(d.fmt)), color = Ink.ok, fontWeight = FontWeight.Bold) }
         else {
             Row(Modifier.fillMaxWidth().clickable { open = !open }, verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("⚠ No cumple las reglas de Commander"), Modifier.weight(1f), color = Ink.hot, fontWeight = FontWeight.Bold)
+                Text(tr("⚠ No cumple las reglas de {0}", tr(d.fmt)), Modifier.weight(1f), color = Ink.hot, fontWeight = FontWeight.Bold)
                 Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, if (open) tr("Ocultar detalles") else tr("Ver detalles"), tint = Ink.mut)
             }
             if (!open) Status(r.issues[0].text + if (r.issues.size > 1) tr(" Y {0} más.", r.issues.size - 1) else "")
             else r.issues.forEach { i -> Text("• " + i.text, fontSize = 14.sp); if (i.cards.isNotEmpty()) CardLinks(app, nav, i.cards) }
             if (r.pending) Status(if (err) tr("Faltan cartas por revisar: no hay conexión.") else tr("Sigo revisando el resto de las cartas…"))
         }
+        Status(d.f.about)
         if (err) TextButton(onClick = { tries++ }) { Text(tr("Reintentar")) }
     }
 }
@@ -80,11 +81,11 @@ fun RulesPanel(app: AppState, nav: Nav, d: Deck) {
 @Composable
 fun CommanderPickScreen(app: AppState, nav: Nav, id: String) {
     val d = app.store.decks[id] ?: run { LaunchedEffect(Unit) { nav.back() }; return }
-    val list = d.cards.filter { it.s != "S" }.filter { c -> app.oracle.info[keyOf(c.n)].let { c.s == "C" || it == null || it.miss || it.cmd || it.bg } }.filter { keyOf(it.n) !in BASIC }.sortedWith(compareByDescending<DeckCard> { it.s == "C" }.thenBy { it.n })
+    val list = d.cards.filter { it.s != "S" }.filter { c -> app.oracle.info[keyOf(c.n)].let { c.s == "C" || it == null || it.miss || it.canLead(d.f) || it.bg && d.f.lead == Lead.Creature || d.f.lead == Lead.Oath && (it.ty == "Instant" || it.ty == "Sorcery") } }.filter { keyOf(it.n) !in BASIC }.sortedWith(compareByDescending<DeckCard> { it.s == "C" }.thenBy { it.n })
     Column(Modifier.fillMaxSize()) {
         Bar(tr("Elegir comandante"), nav.back)
         LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 30.dp)) {
-            item { Status(tr("Toca la carta que es tu comandante. Si usas dos (Partner o Background), toca las dos.")); if (list.isEmpty()) Text(tr("No hay criaturas legendarias en la lista. Agrégala desde + Agregar cartas."), Modifier.padding(top = 12.dp)) }
+            item { Status(if (d.f.lead == Lead.Oath) tr("Toca tu planeswalker y su hechizo insignia.") else tr("Toca la carta que es tu comandante. Si usas dos (Partner o Background), toca las dos.")); if (list.isEmpty()) Text(tr("No hay criaturas legendarias en la lista. Agrégala desde + Agregar cartas."), Modifier.padding(top = 12.dp)) }
             items(list) { c ->
                 Row(Modifier.fillMaxWidth().clickable { app.change(if (c.s == "C") tr("{0} ya no es comandante.", c.n) else tr("{0}: ahora es comandante.", c.n)) { if (c.s == "C") it.moveInDeck(id, c.n, "C", "", c.q) else it.setCommander(id, c.n) } }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     CardPic(app.imageFor(c.n), c.n, Modifier.width(46.dp)); Text(c.n, Modifier.weight(1f).padding(horizontal = 12.dp), fontWeight = FontWeight.SemiBold); Checkbox(c.s == "C", null)
@@ -101,7 +102,7 @@ fun ProposalScreen(app: AppState, nav: Nav, p: Proposal) {
     val x = app.x; val d = remember(p) { p.deck() }; val m = remember(p, x) { x.match(needOf(d)) }; val total = p.cards.sumOf { it.q }
     LaunchedEffect(p) { p.cards.forEach { app.names[keyOf(it.n)] = it.n }; app.refreshPrices(p.cards.map { Card(it.n) }) }
     fun save(build: Boolean) { val id = newId(); app.change(tr("{0}: guardado en tus decks.", p.name)) { it.addProposal(p, id) }; nav.tab(Tab.Decks); nav.go(Route.DeckView(id, build)) }
-    val rows = d.cards.map { c -> val k = keyOf(c.n); if (x.free(k) >= c.q) Triple(0, c, tr("Libre")) else x.used[k]?.let { u -> Triple(1, c, tr("En ") + u.joinToString { it.deck.name }) } ?: Triple(2, c, if ((x.own[k] ?: 0) > 0) tr("Te faltan copias") else tr("No la tienes")) }
+    val rows = d.cards.map { c -> val k = keyOf(c.n); if (x.free(k) >= c.q) Triple(0, c, tr("Libre")) else x.used[k]?.let { u -> Triple(1, c, tr("En ") + deckNames(u)) } ?: Triple(2, c, if ((x.own[k] ?: 0) > 0) tr("Te faltan copias") else tr("No la tienes")) }
         .sortedWith(compareByDescending<Triple<Int, DeckCard, String>> { it.second.s == "C" }.thenBy { it.first }.thenBy { it.second.n })
     val refs = rows.map { CardRef(keyOf(it.second.n)) }
     Column(Modifier.fillMaxSize()) {
@@ -111,7 +112,7 @@ fun ProposalScreen(app: AppState, nav: Nav, p: Proposal) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Status(p.from)
                     Text(tr("{0} libres, {1} en otros decks y {2} que no tienes, de {3}.", m.free, m.busy, m.miss, m.total), fontWeight = FontWeight.Bold)
-                    if (p.fmt == "Commander" && total != 100) Status(tr("La lista tiene {0}; Commander pide 100.", plural(total, tr("carta"), tr("cartas"))), Ink.hot)
+                    val f = fmtOf(p.fmt); if (if (f.exact) total != f.size else p.fmt != "Otro" && total < f.size) Status(tr("La lista tiene {0}; {1} pide {2}.", plural(total, tr("carta"), tr("cartas")), tr(f.id), f.size), Ink.hot)
                     app.valueOf(d.main())?.let { (v, b) -> Text(tr("Vale {0}", money(v)) + if (b > .5) tr(" · Por comprar {0}", money(b)) else tr(" · Ya tienes todas")) }
                     if (p.note.isNotEmpty()) Status(p.note)
                     if (x.decks.any { it.name.equals(p.name, true) }) Status(tr("Ya tienes un deck con este nombre. Se guardará como otro."), Ink.hot)
@@ -125,7 +126,7 @@ fun ProposalScreen(app: AppState, nav: Nav, p: Proposal) {
             itemsIndexed(rows) { i, (o, c, t) ->
                 val k = keyOf(c.n); val tag = if (c.s == "C") tr(" · comandante") else if (c.s == "S") tr(" · posibles") else if (k in p.must) tr(" · imprescindible") else if (k in p.sug) tr(" · sugerida") else ""
                 Row(Modifier.fillMaxWidth().clickable { nav.go(Route.CardView(k, list = refs, start = i)) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${c.q}", Modifier.width(28.dp), color = Ink.mut); Column(Modifier.weight(1f)) { Text(c.n, fontWeight = FontWeight.SemiBold); Status(t + tag, if (o == 0) Ink.ok else if (o == 1) Ink.hot else Ink.mut) }; app.mxn(app.oneUsd(k))?.let { Status(it) }
+                    Text("${c.q}", Modifier.width(28.dp), color = Ink.mut); Column(Modifier.weight(1f)) { Text(c.n, fontWeight = FontWeight.SemiBold); Status(t + tag, if (o == 0) Ink.ok else if (o == 1) Ink.hot else Ink.mut); p.why[k]?.let { Status(it) } }; app.mxn(app.oneUsd(k))?.let { Status(it) }
                 }
                 HorizontalDivider(color = Ink.line)
             }
@@ -147,14 +148,14 @@ class AnalysisModel(private val app: AppState, private val id: String?, private 
         busy = true; err = null; sb = null; sbErr = null; val d = deck ?: return@launch
         try { app.oracle.load(d.cards.map { it.n }) } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e); busy = false; return@launch }
         busy = false
-        launch { try { sb = app.oracle.combos(d) } catch (e: CancellationException) { throw e } catch (e: Exception) { sbErr = msg(e) } }
-        if (id != null && d.fmt == "Commander") compare()
+        if (d.f.hasLead) launch { try { sb = app.oracle.combos(d) } catch (e: CancellationException) { throw e } catch (e: Exception) { sbErr = msg(e) } }
+        if (id != null && d.f.hasLead) compare()
     } }
     fun compare() { job?.cancel(); swaps = null; optErr = null; job = app.scope.launch {
         val d = deck ?: return@launch
         try {
-            val cmd = d.cards.firstOrNull { it.s == "C" } ?: throw Exception(tr("Elige al comandante del deck para poder comparar cartas."))
-            val cand = swapCandidates(d, app.x, useCol); val f = app.oracle.fit(cmd.n, cand.map { app.nameOf(it) } + d.main().map { it.n }); val x = app.x
+            if (d.cards.none { it.s == "C" }) throw Exception(tr("Elige al comandante del deck para poder comparar cartas."))
+            val cand = swapCandidates(d, app.x, useCol); val f = app.oracle.fitDeck(d, cand.map { app.nameOf(it) }); val x = app.x
             swaps = withContext(Dispatchers.Default) { swapsFor(d, x, f, cand) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { optErr = msg(e) }
     } }
@@ -178,16 +179,17 @@ fun AnalysisBody(app: AppState, nav: Nav, m: AnalysisModel, own: Boolean) {
             if (m.busy) { Loading(tr("Revisando las cartas…")); return@Column }
             val n = remember(d, info) { numbersOf(d, info) }; val b = remember(d, info, m.sb) { bracketOf(d.main(), info, m.sb) }
             Status("${plural(n.total, tr("carta"), tr("cartas"))}" + (d.cards.firstOrNull { it.s == "C" }?.let { tr(" · Comandante: {0}", it.n) } ?: ""))
-            if (d.fmt == "Commander" && n.total != 100) Status(tr("Commander pide 100 cartas."), Ink.hot)
-            Panel { Status(tr("Bracket estimado")); Text(b.label, fontSize = 20.sp, fontWeight = FontWeight.Black); Status(b.why + if (m.sb == null) (if (m.sbErr == null) tr(" Revisando combos…") else tr(" Sin datos de combos: revísalos tú.")) else ""); if (b.gc.isNotEmpty()) { Status("Game Changers:"); CardLinks(app, nav, b.gc) } }
-            Head("Combos", tr("Según Commander Spellbook"))
+            if (if (d.f.exact) n.total != d.f.size else d.f.id != "Otro" && n.total < d.f.size) Status(tr("{0} pide {1} cartas.", tr(d.fmt), d.f.size), Ink.hot)
+            if (d.fmt == "Commander") Panel { Status(tr("Bracket estimado")); Text(b.label, fontSize = 20.sp, fontWeight = FontWeight.Black); Status(b.why + if (m.sb == null) (if (m.sbErr == null) tr(" Revisando combos…") else tr(" Sin datos de combos: revísalos tú.")) else ""); if (b.gc.isNotEmpty()) { Status("Game Changers:"); CardLinks(app, nav, b.gc) } }
+            if (d.f.hasLead) { Head("Combos", tr("Según Commander Spellbook"))
             val cs = m.sb?.combos.orEmpty().filter { it.relevant || it.borderlineRelevant || it.definitelyTwoCard || it.arguablyTwoCard }.sortedWith(compareByDescending<SbCombo> { it.definitelyTwoCard }.thenBy { it.names.size })
             when { m.sbErr != null -> Status(m.sbErr!!); m.sb == null -> Loading(tr("Buscando combos…")); cs.isEmpty() -> Text(tr("No encontramos combos conocidos en este deck."), color = Ink.ok) }
             cs.take(12).forEach { c -> Panel { if (c.definitelyTwoCard) Status(tr("Dos cartas"), Ink.hot) else if (c.arguablyTwoCard) Status(tr("Casi de dos cartas")); CardLinks(app, nav, c.names)
                 val pr = c.combo?.produces.orEmpty().mapNotNull { it.feature?.name?.ifEmpty { null } }.take(3); if (pr.isNotEmpty()) Status(tr("Logra: ") + pr.joinToString()); c.combo?.id?.let { Link(tr("Cómo funciona"), "https://commanderspellbook.com/combo/$it/") } } }
             if (cs.size > 12) Status(tr("Y {0} más.", cs.size - 12))
-            m.sb?.bracketTag?.let { Status(tr("Commander Spellbook etiqueta el deck como {0}.", SBTAG[it] ?: it)) }
-            if (own && d.fmt == "Commander") {
+            m.sb?.bracketTag?.let { Status(tr("Commander Spellbook etiqueta el deck como {0}.", SBTAG[it] ?: it)) } }
+            if (own) Secondary(tr("Simular hasta 1,000 partidas"), Modifier.fillMaxWidth()) { nav.go(Route.AutoSim(d.id)) }
+            if (own && d.f.hasLead) {
                 Head(tr("Mejora tu deck"), tr("Con tus posibles cartas y tu colección"))
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(tr("Incluir cartas libres de mi colección"), Modifier.weight(1f)); Switch(m.useCol, { m.useCol = it; m.compare() }) }
                 val s = m.swaps
@@ -222,8 +224,8 @@ fun AnalysisBody(app: AppState, nav: Nav, m: AnalysisModel, own: Boolean) {
 class IdeasModel(private val app: AppState, private val id: String) {
     var started = false; var res by mutableStateOf<Ideas?>(null); var err by mutableStateOf<String?>(null); var step by mutableStateOf(tr("Buscando ideas…"))
     fun start() { err = null; res = null; app.scope.launch { try {
-        val d = app.store.decks[id] ?: return@launch; val cmd = d.cards.firstOrNull { it.s == "C" } ?: throw Exception(tr("Este deck no tiene comandante marcado."))
-        val f = app.oracle.fit(cmd.n, app.x.freeKeys().map { app.nameOf(it) }) { step = it }; val x = app.x
+        val d = app.store.decks[id] ?: return@launch; if (d.f.hasLead && d.cards.none { it.s == "C" }) throw Exception(tr("Este deck no tiene comandante marcado."))
+        val f = app.oracle.fitDeck(d, app.x.freeKeys().map { app.nameOf(it) }) { step = it }; val x = app.x
         res = withContext(Dispatchers.Default) { ideasFor(d, x, f) }; app.refreshPrices((res!!.own + res!!.buy).map { Card(it.n) })
     } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e) } } }
     fun add(i: Idea) { app.change(tr("{0}: agregada a {1}.", i.n, app.store.decks[id]?.name)) { it.addToDeck(id, i.n, 1) }; res = res?.let { r -> r.copy(own = r.own - i, buy = r.buy - i) } }
@@ -241,10 +243,10 @@ fun DeckIdeasScreen(app: AppState, nav: Nav, r: Route.DeckIdeas) {
         Bar(tr("Ideas para {0}", d.name), nav.back)
         LazyVerticalGrid(GridCells.Adaptive(108.dp), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 30.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Status((if (lack > 0) tr("Le {0}. ", if (lack == 1) tr("falta 1 carta") else tr("faltan {0} cartas", lack)) else "") + tr("Cartas que van con tu comandante y aún no están en la lista."))
-                if (m.err != null) { Text(m.err!!, color = Ink.hot); if (d.cards.none { it.s == "C" }) Secondary(tr("Elegir comandante")) { nav.go(Route.CommanderPick(d.id)) }; Secondary(tr("Reintentar")) { m.start() } } else if (res == null) Loading(m.step) } }
-            if (res != null) { section(tr("Ya las tienes libres"), res.own, false, tr("No tienes cartas libres que vayan con este comandante.")); section(tr("Para conseguir"), res.buy, true, tr("Sin sugerencias por ahora."))
-                item(span = { GridItemSpan(maxLineSpan) }) { Column { Status(tr("Basado en {0}mazos oficiales y popularidad en Scryfall.", if (res.decks > 0) plural(res.decks, tr("deck de torneo"), tr("decks de torneo")) + ", " else "")); if (res.decks > 0) TopDeckCredit() } } }
+                Status((if (lack > 0) tr("Le {0}. ", if (lack == 1) tr("falta 1 carta") else tr("faltan {0} cartas", lack)) else "") + (if (d.f.hasLead) tr("Cartas que van con tu comandante y aún no están en la lista.") else tr("Cartas que van con tu mazo y aún no están en la lista.")))
+                if (m.err != null) { Text(m.err!!, color = Ink.hot); if (d.f.hasLead && d.cards.none { it.s == "C" }) Secondary(tr("Elegir comandante")) { nav.go(Route.CommanderPick(d.id)) }; Secondary(tr("Reintentar")) { m.start() } } else if (res == null) Loading(m.step) } }
+            if (res != null) { section(tr("Ya las tienes libres"), res.own, false, tr("No tienes cartas libres que vayan con este mazo.")); section(tr("Para conseguir"), res.buy, true, tr("Sin sugerencias por ahora."))
+                item(span = { GridItemSpan(maxLineSpan) }) { Column { Status(tr("Basado en {0}el tema de tu mazo y la popularidad en Scryfall.", if (res.decks > 0) plural(res.decks, tr("deck de torneo"), tr("decks de torneo")) + ", " else "")); if (res.decks > 0) TopDeckCredit() } } }
         }
     }
 }
@@ -270,35 +272,42 @@ private object IdeasCache { var sig = ""; var rows: List<TopRow>? = null; var in
 
 @Composable
 fun IdeasScreen(app: AppState, nav: Nav) {
-    val x = app.x; val free = remember(x) { x.freeKeys() }; val sig = free.joinToString("|")
+    val x = app.x; val free = remember(x) { x.freeKeys().filter { it !in ALL_STAPLES } }; val sig = free.joinToString("|")
     var rows by remember { mutableStateOf(IdeasCache.rows.takeIf { IdeasCache.sig == sig }) }; var err by remember { mutableStateOf(false) }; var tries by remember { mutableStateOf(0) }
     var pre by remember { mutableStateOf<List<PreDeck>?>(null) }; var preErr by remember { mutableStateOf<String?>(null) }
     var q by rememberSaveable { mutableStateOf("") }; var card by rememberSaveable { mutableStateOf("") }; var n by rememberSaveable { mutableStateOf(20) }
     LaunchedEffect(sig, tries) { if (free.isEmpty() || rows != null && IdeasCache.sig == sig) return@LaunchedEffect; rows = null; err = false; try { val r = app.oracle.top(free); IdeasCache.info = IdeasCache.info ?: app.oracle.status(); IdeasCache.rows = r; IdeasCache.sig = sig; rows = r } catch (e: CancellationException) { throw e } catch (e: Exception) { err = true } }
     LaunchedEffect(tries) { if (pre == null) try { pre = app.oracle.precons(); preErr = null } catch (e: CancellationException) { throw e } catch (e: Exception) { preErr = msg(e) } }
     val list = remember(pre, x, q) { val t = keyOf(q); pre.orEmpty().filter { d -> t.isEmpty() || t in d.txt || d.need.keys.any { t in it } }.map { it to x.match(it.need) }.sortedWith(compareByDescending<Pair<PreDeck, Match>> { it.second.free.toDouble() / maxOf(1, it.second.total) }.thenByDescending { it.first.d }) }
+    var part by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Bar(tr("Ideas de Commander"), nav.back)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(tr("Para mis cartas"), tr("Torneos"), tr("Mazos oficiales")).forEachIndexed { i, t -> Pill(t, part == i) { part = i } } }
         LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 30.dp)) {
             item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Primary(tr("Arma tu mazo con un comandante"), Modifier.fillMaxWidth()) { nav.go(Route.Build) }
+                Primary(tr("Arma tu mazo con un comandante"), Modifier.fillMaxWidth()) { nav.go(Route.Build()) }
+                if (part == 0) LeadIdeas(app, nav)
+                if (part == 1) {
                 Head(tr("Top de torneos con tus cartas libres"), tr("Para comparar se envían al servidor los nombres de tus cartas libres; no se guardan."))
                 when { free.isEmpty() -> Status(tr("Agrega cartas a tu colección para ver qué comandantes puedes armar.")); err -> { Text(tr("No se pudo consultar el top."), color = Ink.hot); Secondary(tr("Reintentar")) { tries++ } }; rows == null -> Loading(tr("Comparando con los decks de torneo…")); rows!!.isEmpty() -> Status(tr("Ningún deck de torneo coincide con tus cartas libres todavía.")) }
                 rows?.let { TopRows(app, nav, it, false); IdeasCache.info?.let { i -> if ((i.decks ?: 0) > 0) Status(tr("{0} decks, del {1} al {2}.", i.decks, i.from, i.to)) }; TopDeckCredit() }
                 Head(tr("¿Qué comandantes usan una carta?"))
                 OutlinedTextField(card, { card = it }, Modifier.fillMaxWidth(), label = { Text(tr("Carta, en inglés")) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { if (card.isNotBlank()) nav.go(Route.TopFor(card.trim())) }), trailingIcon = { IconButton(onClick = { if (card.isNotBlank()) nav.go(Route.TopFor(card.trim())) }) { Icon(Icons.Default.Search, tr("Buscar comandantes")) } })
+                }
+                if (part == 2) {
                 Head(tr("Decks oficiales que más se parecen a lo que tienes"), tr("Como salieron de la caja. Revisa las cartas prohibidas actuales antes de jugar."))
                 OutlinedTextField(q, { q = it; n = 20 }, Modifier.fillMaxWidth(), label = { Text(tr("Buscar por carta, comandante o deck")) }, singleLine = true, keyboardOptions = DoneKey)
                 if (preErr != null) { Text(preErr!!, color = Ink.hot); Secondary(tr("Reintentar")) { tries++ } } else if (pre == null) Loading(tr("Cargando listas…")) else if (list.isEmpty()) Status(tr("Ningún deck oficial coincide. Prueba con el nombre en inglés."))
+                }
             } }
-            items(list.take(n), key = { it.first.n + it.first.s }) { (d, m) ->
+            if (part == 2) items(list.take(n), key = { it.first.n + it.first.s }) { (d, m) ->
                 Column(Modifier.fillMaxWidth().clickable { nav.go(Route.View(Proposal(d.n, d.cards, "${d.m.joinToString(" y ")}. ${d.s}, ${d.d.take(4)}", url = d.u))) }.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row { Column(Modifier.weight(1f)) { Text(d.n, fontWeight = FontWeight.SemiBold); Status("${d.m.joinToString(" y ")}. ${d.s}, ${d.d.take(4)}") }; Text(tr("{0} de {1}", m.free, m.total), color = if (m.free > 0) Ink.ok else Ink.mut, fontWeight = FontWeight.Bold) }
                     LinearProgressIndicator({ m.free.toFloat() / maxOf(1, m.total) }, Modifier.fillMaxWidth().height(5.dp).clip(CircleShape), color = Ink.acc, trackColor = Ink.surface)
                 }
                 HorizontalDivider(color = Ink.line)
             }
-            if (list.size > n) item { Secondary(tr("Mostrar más ({0})", list.size - n), Modifier.padding(top = 12.dp)) { n += 40 } }
+            if (part == 2 && list.size > n) item { Secondary(tr("Mostrar más ({0})", list.size - n), Modifier.padding(top = 12.dp)) { n += 40 } }
         }
     }
 }
@@ -314,55 +323,6 @@ fun TopForScreen(app: AppState, nav: Nav, r: Route.TopFor) {
             when { k in BASIC -> Text(tr("Las tierras básicas las usa casi cualquier deck. Prueba con otra carta.")); err -> { Text(tr("No se pudo consultar."), color = Ink.hot); Secondary(tr("Reintentar")) { tries++ } }; rows == null -> Loading(tr("Buscando…"))
                 rows!!.isEmpty() -> { Text(tr("Ningún deck de torneo guardado usa esta carta. Puede ser más casual.")); Link(tr("Buscarla en EDHREC"), "https://edhrec.com/cards/" + slug(r.card)) } else -> { TopRows(app, nav, rows!!, true); TopDeckCredit() } }
             Spacer(Modifier.height(30.dp))
-        }
-    }
-}
-
-/* ---------- arma tu mazo ---------- */
-private object BuildCache { var list: List<CmdName>? = null }
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun BuildScreen(app: AppState, nav: Nav) {
-    var cmd by rememberSaveable { mutableStateOf("") }; var br by rememberSaveable { mutableStateOf(2) }; var busy by remember { mutableStateOf(false) }; var step by remember { mutableStateOf("") }; var err by remember { mutableStateOf<String?>(null) }; var check by remember { mutableStateOf<String?>(null) }
-    var sug by remember { mutableStateOf<List<String>>(emptyList()) }; var picked by rememberSaveable { mutableStateOf("") }
-    val sc = rememberCoroutineScope(); val x = app.x; val info = app.oracle.info; val focus = LocalFocusManager.current
-    var only by rememberSaveable { mutableStateOf(false) }; var uSel by rememberSaveable { mutableStateOf(0) }; var unis by remember { mutableStateOf<Pair<String, List<Universe>>?>(null) }; var uErr by remember { mutableStateOf<String?>(null) }
-    val none = tr("No encontré en qué colección salió ese comandante. Revisa el nombre en inglés.")
-    // al elegir comandante se buscan las colecciones donde salió
-    LaunchedEffect(only, cmd, picked) { uErr = null; if (!only || cmd.trim().length < 3 || unis?.first == keyOf(cmd)) return@LaunchedEffect; if (cmd != picked) delay(900)
-        try { val k = keyOf(cmd); val l = app.oracle.universes(cmd.trim()); if (unis != null) uSel = 0; unis = k to l; if (l.isEmpty()) uErr = none } catch (e: CancellationException) { throw e } catch (e: Exception) { uErr = msg(e) } }
-    var pop by remember { mutableStateOf(BuildCache.list) }
-    LaunchedEffect(Unit) { if (pop == null) try { pop = app.oracle.commanders(); BuildCache.list = pop } catch (e: CancellationException) { throw e } catch (e: Exception) {}
-        try { check = ""; app.oracle.load(x.freeKeys().map { x.nameOf(it) }) { a, b -> check = tr("Revisando tu colección: {0} de {1} cartas…", a, b) } } catch (e: CancellationException) { throw e } catch (e: Exception) {}; check = null }
-    val own = remember(x, info, pop) { val p = pop.orEmpty().associate { keyOf(it.name) to it.decks }; x.freeKeys().filter { info[it]?.let { i -> i.cmd && i.ok } == true }.sortedWith(compareByDescending<String> { p[it] ?: 0 }.thenBy { it }) }
-    LaunchedEffect(cmd) { if (cmd.trim().length < 3 || cmd == picked) { sug = emptyList(); return@LaunchedEffect }; delay(300); val t = keyOf(cmd)
-        sug = (own.map { x.nameOf(it) } + pop.orEmpty().map { it.name }).distinct().filter { t in keyOf(it) }.take(6).ifEmpty { try { app.sf.autocomplete(cmd).take(6) } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() } } }
-    fun run() { if (busy || cmd.isBlank()) return; focus.clearFocus(); busy = true; err = null; sug = emptyList(); step = tr("Buscando el comandante…"); sc.launch { try {
-        app.oracle.load(listOf(cmd)); val c = app.oracle.info[keyOf(cmd)]
-        if (c == null || c.miss) throw Exception(tr("No encontré esa carta. Escribe el nombre en inglés.")); if (!c.cmd) throw Exception(tr("{0} no puede ser comandante.", c.n)); if (!c.ok) throw Exception(tr("{0} está prohibida en Commander.", c.n))
-        var u: Universe? = null; var pool: List<String>? = null
-        if (only) { step = tr("Buscando su colección…"); val k = keyOf(cmd); val l = unis?.takeIf { it.first == k }?.second ?: app.oracle.universes(c.n).also { uSel = 0; unis = k to it }
-            u = l.getOrNull(uSel) ?: l.firstOrNull() ?: throw Exception(none); step = tr("Buscando las cartas de {0}…", u.name); pool = app.oracle.pool(u, c.ci) }
-        val f = app.oracle.fit(c.n, app.x.freeKeys().map { app.nameOf(it) }, pool) { step = it }; step = tr("Armando…"); val s = app.x; val p = withContext(Dispatchers.Default) { buildDeck(br, s, f, pool?.toSet(), u?.name ?: "") }; nav.go(Route.View(p))
-    } catch (e: CancellationException) { throw e } catch (e: Exception) { err = msg(e) }; busy = false } }
-    Column(Modifier.fillMaxSize()) {
-        Bar(tr("Arma tu mazo"), nav.back)
-        Column(Modifier.verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Status(tr("El deck usa primero tus cartas libres, agrega las imprescindibles aunque no las tengas, y completa 100 con sugeridas."))
-            OutlinedTextField(cmd, { cmd = it }, Modifier.fillMaxWidth(), label = { Text(tr("Comandante, en inglés")) }, singleLine = true, keyboardOptions = DoneKey)
-            sug.forEach { s -> Text(s, Modifier.fillMaxWidth().clickable { picked = s; cmd = s }.padding(vertical = 10.dp), fontWeight = FontWeight.SemiBold) }
-            if (own.isNotEmpty()) { Text(tr("Comandantes que ya tienes libres"), fontWeight = FontWeight.Bold); LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(own.take(40)) { k -> val n = x.nameOf(k); Column(Modifier.width(92.dp).clickable { picked = n; cmd = n }.then(if (keyOf(cmd) == k) Modifier.border(3.dp, Ink.acc, CardShape) else Modifier)) { CardPic(app.imageFor(n), n, Modifier.fillMaxWidth()); Text(n, fontSize = 12.sp, maxLines = 2, lineHeight = 15.sp, overflow = TextOverflow.Ellipsis) } } } }
-            check?.let { if (it.isNotEmpty()) Status(it) }
-            Text("Bracket", fontWeight = FontWeight.Bold)
-            BRACKETS.forEachIndexed { i, (n, t) -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (br == i + 1) Ink.acc.copy(alpha = .16f) else Ink.surface).clickable { br = i + 1 }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(br == i + 1, null); Column(Modifier.padding(start = 12.dp)) { Text("${i + 1}. $n", fontWeight = FontWeight.Bold); Status(t) } } }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (only) Ink.acc.copy(alpha = .16f) else Ink.surface).toggleable(only, role = Role.Switch) { only = it }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(tr("Solo cartas de su misma colección"), fontWeight = FontWeight.Bold); Status(tr("Para Universes Beyond, como Marvel o Fallout. Usa las cartas que salieron en esa colección y en sus decks de Commander.")) }; Switch(only, null) }
-            if (only && cmd.trim().length >= 3) { val l = unis?.takeIf { it.first == keyOf(cmd) }?.second
-                if (uErr != null) Text(uErr!!, color = Ink.hot) else if (l == null) Status(tr("Buscando su colección…")) else if (l.size == 1) Status(tr("Colección: {0}", l[0].name), Ink.ok)
-                else if (l.size > 1) { Text(tr("¿De cuál colección?"), fontWeight = FontWeight.Bold); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { l.forEachIndexed { i, u -> Pill(u.name, i == uSel) { uSel = i } } } } }
-            err?.let { Text(it, color = Ink.hot) }
-            if (busy) Loading(step) else Primary(tr("Armar deck"), Modifier.fillMaxWidth(), cmd.isNotBlank()) { run() }
-            Status(tr("Respeta los Game Changers y el maná rápido de cada bracket, según las reglas del 14 de diciembre de 2026. No detecta combos: abre Análisis antes de jugar en brackets 1 a 3.")); TopDeckCredit(); Spacer(Modifier.height(30.dp))
         }
     }
 }

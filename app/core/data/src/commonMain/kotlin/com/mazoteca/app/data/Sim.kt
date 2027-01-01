@@ -47,7 +47,7 @@ data class Sim(
 fun newSim(d: Deck, ci: String, freeFirst: Boolean, drawFirst: Boolean, rnd: Random = Random): Sim {
     var id = 0; val cmd = mutableListOf<SimCard>(); val lib = mutableListOf<SimCard>()
     for (c in d.cards) if (c.s != "S") repeat(c.q) { val z = SimCard(id++, c.n, keyOf(c.n), c.s == "C"); if (z.cmd) cmd += z else lib += z }
-    return Sim(d.fmt == "Commander", ci, freeFirst, drawFirst, lib, cmd).deal(rnd)
+    return Sim(d.f.hasLead, ci, freeFirst, drawFirst, lib, cmd).deal(rnd)
 }
 private fun Sim.deal(rnd: Random): Sim { val l = (lib + hand).shuffled(rnd); return copy(hand = l.take(7), lib = l.drop(7)) }
 

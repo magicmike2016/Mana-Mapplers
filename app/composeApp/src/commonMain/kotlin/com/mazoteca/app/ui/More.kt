@@ -27,7 +27,7 @@ fun MoreScreen(app: AppState, nav: Nav, lock: AppLock) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(tr("Más"), fontSize = 28.sp, fontWeight = FontWeight.Black)
         AccountCard(app)
-        listOf(Triple(Route.Build, tr("Arma tu mazo"), tr("Elige comandante y bracket, y arma 100 cartas con lo que tienes")), Triple(Route.Ideas, tr("Ideas de Commander"), tr("Top de torneos y decks oficiales con tus cartas libres")), Triple(Route.SimPick, tr("Simulador de partida"), tr("Prueba la mano inicial y los primeros 8 turnos de un deck"))).forEach { (k, t, s) ->
+        listOf(Triple(Route.Build(), tr("Arma tu mazo"), tr("Commander, Modern, Pauper y más, con lo que tienes y tu presupuesto")), Triple(Route.Ideas, tr("Ideas de Commander"), tr("Comandantes que aprovechan tus cartas libres, torneos y decks oficiales")), Triple(Route.SimPick, tr("Simulador de partida"), tr("Juega tú los primeros 8 turnos o simula hasta 1,000 partidas"))).forEach { (k, t, s) ->
             Card(Modifier.fillMaxWidth().clickable { nav.go(k) }, colors = CardDefaults.cardColors(containerColor = Ink.surface, contentColor = Ink.ink)) { Column(Modifier.padding(16.dp)) { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Status(s) } }
         }
         listOf(Triple("choques", tr("Choques"), tr("Cartas que piden dos o más decks y no te alcanzan · {0}", x.clashes().size)),

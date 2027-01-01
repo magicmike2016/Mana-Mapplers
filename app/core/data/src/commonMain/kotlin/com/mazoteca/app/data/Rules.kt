@@ -8,8 +8,8 @@ data class DeckStat(val total: Int, val have: Int, val free: Int, val busy: Int,
 data class Lack(val k: String, val lack: Int, val by: List<Pair<Deck, Int>>)
 data class Spare(val k: String, val own: Int, val ask: Int, val spare: Int)
 
-/** En Commander, el side deck son "posibles cartas": no cuentan ni apartan copias (igual que en la web). */
-fun Deck.isMaybe(c: DeckCard) = c.s == "S" && fmt == "Commander"
+/** En los formatos con comandante, el side deck son "posibles cartas": no cuentan ni apartan copias (igual que en la web). */
+fun Deck.isMaybe(c: DeckCard) = c.s == "S" && f.hasLead
 
 fun needOf(d: Deck): LinkedHashMap<String, Need> {
     val m = LinkedHashMap<String, Need>()

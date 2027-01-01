@@ -41,6 +41,11 @@ class TextTest {
         for (f in code) for (m in lit.findAll(f.readText())) for (g in m.groupValues.drop(1)) { val es = g.replace("\\\"", "\""); if (es.isEmpty() || es == "$" + "i") continue; n++; if (!hasEnglish(es)) missing += es else assertTrue(holes.findAll(tr(es)).map { it.value }.toSet().all { it in es }, es) }
         assertTrue(n > 1000, "$n"); assertEquals(sortedSetOf(), missing)
     }
+    /** Los textos que viven en listas (formatos, temas, presupuestos, filtros) no pasan por la búsqueda de arriba. */
+    @Test fun listsHaveTranslation() {
+        DesktopLang.code = "es"; Lang.choose(""); val l = FMTS.flatMap { listOf(it.about, tr(it.id)) } + themeIds().map { themeName(it) } + Budget.entries.map { it.label } + Tempo.entries.flatMap { listOf(it.label, it.about) } + com.mazoteca.app.ui.Sort.entries.map { it.label } + com.mazoteca.app.ui.ColorMode.entries.flatMap { listOf(it.label, it.about) }
+        val names = FMTS.map { it.id } - setOf("Limitado", "Otro"); assertEquals(emptyList(), l.filter { it !in names && !hasEnglish(it) })
+    }
     @Test fun fillsTheBlanks() {
         DesktopLang.code = "es"; assertEquals("Tienes 3 de {1}", tr("Tienes {0} de {1}", 3, "{1}")); assertEquals("Ganó 2 de 5", tr("Ganó {0} de {1}", 2, 5)); assertEquals("$1,234 MXN", money(1234.4))
         DesktopLang.code = "en"; assertEquals("Won 2 of 5", tr("Ganó {0} de {1}", 2, 5)); assertEquals("$2.50 USD", money(2.5)); assertEquals("$1,234 USD", money(1234.4)); assertEquals("27 Dec 2026", dayText(20814, true)); assertEquals("texto nuevo", tr("texto nuevo"))

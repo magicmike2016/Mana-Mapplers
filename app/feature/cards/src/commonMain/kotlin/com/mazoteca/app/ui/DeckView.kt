@@ -89,7 +89,7 @@ fun DeckScreen(app: AppState, nav: Nav, route: Route.DeckView) {
             }
         }
         if (edit && sel.isNotEmpty()) {
-            val side = if (d.fmt == "Commander") tr("posibles") else "sideboard"; val up = sel.all { it.endsWith("|S") }; val n = sel.size
+            val side = if (d.f.hasLead) tr("posibles") else "sideboard"; val up = sel.all { it.endsWith("|S") }; val n = sel.size
             SelectionBar(plural(n, tr("seleccionada"), tr("seleccionadas")), { sel = emptySet() }) {
                 Secondary(if (up) tr("Al deck") else tr("A {0}", side)) { val z = sel.filter { !it.endsWith("|C") }.toSet(); app.change("${plural(z.size, tr("carta pasó"), tr("cartas pasaron"))} ${if (up) tr("al deck") else tr("a {0}", side)}.") { it.moveAll(id, id, z, if (up) "" else "S") }; sel = emptySet() }
                 Secondary(tr("A otro deck")) { moving = true }
@@ -99,17 +99,21 @@ fun DeckScreen(app: AppState, nav: Nav, route: Route.DeckView) {
     }
     if (moving) DeckPicker(app, tr("Mover {0} a otro deck", plural(sel.size, tr("carta"), tr("cartas"))), id, { moving = false }) { to, sec -> val z = sel; app.change(tr("{0} a {1}.", plural(z.size, tr("carta movida"), tr("cartas movidas")), app.store.decks[to]?.name)) { it.moveAll(id, to, z, sec) }; sel = emptySet(); moving = false }
     plan?.let { p ->
-        var on by remember(p) { mutableStateOf(setOf<Int>()) }; var have by remember(p) { mutableStateOf(false) }; val lack = remember(p) { app.lacking(d) }
+        var on by remember(p) { mutableStateOf(setOf<Int>()) }; var src by remember(p) { mutableStateOf(p.take) }; var ask by remember(p) { mutableStateOf<Int?>(null) }; var have by remember(p) { mutableStateOf(false) }; val lack = remember(p) { app.lacking(d) }
         com.mazoteca.app.ui.ModalSheet({ plan = null }) {
             Text(tr("Armar {0}", d.name), fontSize = 22.sp, fontWeight = FontWeight.Black); Status(tr("Tienes {0} de {1} cartas listas.", p.ready, p.total))
             if (p.take.isNotEmpty()) {
                 Text(tr("{0} están en otro deck. Marca las que vas a sacar de ahí:", p.take.sumOf { it.q }), fontWeight = FontWeight.Bold)
                 if (p.take.size > 1) Row(Modifier.clickable { on = if (on.size == p.take.size) emptySet() else p.take.indices.toSet() }, verticalAlignment = Alignment.CenterVertically) { Checkbox(on.size == p.take.size, null); Text(tr("Todas"), Modifier.padding(8.dp), fontWeight = FontWeight.Bold) }
-                p.take.forEachIndexed { i, t -> Row(Modifier.fillMaxWidth().clickable { on = if (i in on) on - i else on + i }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(i in on, null); Column(Modifier.padding(start = 8.dp)) { Text("${t.q} ${x.nameOf(t.k)}"); Status(tr("{0} se queda sin ella", t.from.name)) } } }
+                p.take.forEachIndexed { i, t -> Row(Modifier.fillMaxWidth().clickable { on = if (i in on) on - i else on + i }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(i in on, null); Column(Modifier.padding(start = 8.dp)) { Text("${t.q} ${x.nameOf(t.k)}"); Status(tr("{0} se queda sin ella", src[i].from.name))
+                    // otros decks que también la tienen y no se están usando ya para esta carta
+                    val more = x.used[t.k].orEmpty().filter { u -> u.deck.id != id && u.q >= t.q && src.withIndex().none { (j, z) -> j != i && z.k == t.k && z.from.id == u.deck.id } }
+                    if (more.size > 1) { Text(tr("Cambiar de deck ›"), Modifier.clickable(role = Role.Button) { ask = i }.padding(vertical = 6.dp), color = Ink.acc, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        if (ask == i) TakeFrom(app, t.k, x.nameOf(t.k), more, { ask = null }) { u -> src = src.mapIndexed { j, z -> if (j == i) z.copy(from = u.deck) else z }; on = on + i; ask = null } } } } }
             }
             if (p.miss.isNotEmpty()) { Text(tr("No las tienes"), fontWeight = FontWeight.Bold); Status(p.miss.joinToString { "${it.second} ${x.nameOf(it.first)}" })
                 if (lack.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable { have = !have }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(have, null); Column(Modifier.padding(start = 8.dp)) { Text(tr("Ya las tengo")); Status(tr("Las agrega a tu colección y las mete al deck")) } } }
-            Primary(tr("Armar con lo que hay"), Modifier.fillMaxWidth()) { val t = p.take.filterIndexed { i, _ -> i in on }; val h = if (have) lack else emptyList(); app.change(tr("{0}: armado con {1} de {2} cartas.", d.name, p.ready + t.sumOf { it.q } + h.sumOf { it.second }, p.total)) { it.release(t).haveCards(id, h).build(id) }; plan = null }
+            Primary(tr("Armar con lo que hay"), Modifier.fillMaxWidth()) { val t = src.filterIndexed { i, _ -> i in on }; val h = if (have) lack else emptyList(); app.change(tr("{0}: armado con {1} de {2} cartas.", d.name, p.ready + t.sumOf { it.q } + h.sumOf { it.second }, p.total)) { it.release(t).haveCards(id, h).build(id) }; plan = null }
         }
     }
     if (askDel) AlertDialog({ askDel = false }, title = { Text(tr("¿Eliminar {0}?", d.name)) }, text = { Text(tr("Se borra la lista del deck. Tus cartas se quedan en tu colección.")) },
@@ -149,7 +153,7 @@ private fun Chip(text: String, desc: String, color: Color = Ink.ink, onClick: ()
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DeckCards(app: AppState, nav: Nav, d: Deck, edit: Boolean, sel: Set<String>, onEdit: (Boolean) -> Unit, onSel: (Set<String>) -> Unit, toInfo: () -> Unit, build: () -> Unit) {
-    val id = d.id; val x = app.x; val info = app.oracle.info; val s = x.stat(d); val cmdr = d.fmt == "Commander"
+    val id = d.id; val x = app.x; val info = app.oracle.info; val s = x.stat(d); val cmdr = d.f.hasLead
     var sort by rememberSaveable { mutableStateOf(DeckSort.Tipo) }; var sorts by remember { mutableStateOf(false) }; var asking by remember { mutableStateOf(false) }
     val lack = remember(d, x, info) { app.lacking(d).sumOf { it.second } }
     if (asking) HaveSheet(app, d) { asking = false }
@@ -163,10 +167,10 @@ private fun DeckCards(app: AppState, nav: Nav, d: Deck, edit: Boolean, sel: Set<
         add(Section(tr("Comandante"), "C", good.filter { it.s == "C" }))
         if (sort == DeckSort.Tipo) { val by = main.groupBy { app.typeOf(keyOf(it.n)) }; TYPES.forEach { (t, l) -> add(Section(l, t, by[t].orEmpty())) }; add(Section(if (by.keys == setOf("")) "Deck" else tr("Por revisar"), "?", by[""].orEmpty())) }
         else add(Section("Deck", "D", main))
-        add(Section(tr("No reconocidas"), "X", bad)); add(Section(if (cmdr) tr("Posibles cartas") else "Sideboard", "S", good.filter { it.s == "S" }))
+        add(Section(tr("No reconocidas"), "X", bad)); add(Section(d.f.sideName, "S", good.filter { it.s == "S" }))
     }.map { it.copy(cards = it.cards.sortedWith(order)) }.filter { it.cards.isNotEmpty() }
     val refs = sections.filter { it.kind != "X" }.flatMap { it.cards }.map { CardRef(keyOf(it.n)) }
-    val rules = remember(d, x, info) { if (cmdr && d.main().isNotEmpty()) commanderRules(d, x, info).issues.size else 0 }
+    val rules = remember(d, x, info) { if (d.main().isNotEmpty()) rulesOf(d, x, info).issues.size else 0 }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 30.dp)) {
         item { Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -227,11 +231,20 @@ private fun DeckCards(app: AppState, nav: Nav, d: Deck, edit: Boolean, sel: Set<
     }
 }
 
+/** La carta está en varios decks: elige de cuál sacarla. */
+@Composable
+private fun TakeFrom(app: AppState, k: String, name: String, spots: List<Use>, close: () -> Unit, pick: (Use) -> Unit) = com.mazoteca.app.ui.ModalSheet(close) {
+    Text(tr("¿De qué deck la sacas?"), fontSize = 22.sp, fontWeight = FontWeight.Black); Status(tr("{0} está en {1}. El que elijas se queda sin ella.", name, plural(spots.size, tr("deck"), tr("decks"))))
+    spots.forEach { u -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Ink.surface).clickable(role = Role.Button) { pick(u) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        commanderOf(u.deck)?.let { CardPic(app.imageFor(it.n), it.n, Modifier.width(40.dp), deckColor(u.deck)) }
+        Column(Modifier.weight(1f)) { Text(u.deck.name, fontWeight = FontWeight.Bold); Status(tr(u.deck.fmt) + if (u.q > 1) " · " + plural(u.q, tr("copia"), tr("copias")) else "") } } }
+}
+
 /** Dónde están las copias de esa carta y lo que puedes hacer con ellas. */
 @Composable
 private fun CardState(app: AppState, d: Deck, c: DeckCard, edit: Boolean) {
     val x = app.x; val id = d.id; val k = keyOf(c.n); val h = if (d.built) d.alloc[k] ?: 0 else 0; val need = x.needs[id]?.get(k)?.q ?: c.q
-    val others = x.used[k].orEmpty().filter { it.deck.id != id }.joinToString { it.deck.name }
+    val spots = x.used[k].orEmpty().filter { it.deck.id != id }; val others = deckNames(spots); var from by remember { mutableStateOf(false) }
     val fr = maxOf(0, x.free(k)); val left = need - h
     val (txt, col) = when {
         d.isMaybe(c) -> if (fr > 0) plural(fr, tr("libre"), tr("libres")) to Ink.ok else (if ((x.own[k] ?: 0) > 0) tr("En uso") else tr("No la tienes")) to Ink.mut
@@ -248,7 +261,8 @@ private fun CardState(app: AppState, d: Deck, c: DeckCard, edit: Boolean) {
     val lack = if (d.isMaybe(c)) maxOf(0, c.q - (x.own[k] ?: 0)) else if (fr > 0 || others.isNotEmpty()) 0 else maxOf(0, left)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (d.isMaybe(c)) Chip(tr("Al deck"), tr("Pasar {0} al deck", c.n)) { app.change(tr("{0}: ya está en la lista de {1}.", c.n, d.name)) { it.moveInDeck(id, c.n, "S", "", c.q) } }
-        else if (d.built && left > 0 && (fr > 0 || others.isNotEmpty())) Chip(if (fr > 0) tr("Meter") else tr("Traer"), (if (fr > 0) tr("Meter ") else tr("Traer ")) + c.n) { app.change(tr("{0}: ya está en {1}.", c.n, d.name)) { it.putCard(id, k) } }
+        else if (d.built && left > 0 && (fr > 0 || others.isNotEmpty())) Chip(if (fr > 0) tr("Meter") else tr("Traer"), (if (fr > 0) tr("Meter ") else tr("Traer ")) + c.n) { if (fr <= 0 && spots.size > 1) from = true else app.change(tr("{0}: ya está en {1}.", c.n, d.name)) { it.putCard(id, k) } }
+        if (from) TakeFrom(app, k, c.n, spots, { from = false }) { u -> app.change(tr("{0}: ya está en {1}. Salió de {2}.", c.n, d.name, u.deck.name)) { it.putCard(id, k, u.deck.id) }; from = false }
         if (lack > 0) Chip(if (lack > 1) tr("Tengo {0}", lack) else tr("La tengo"), tr("Ya tengo {0}, agregar a mi colección", c.n), Ink.acc) { app.change(tr("{0}: agregada a tu colección{1}.", c.n, if (d.built && !d.isMaybe(c)) tr(" y a {0}", d.name) else "")) { it.haveCards(id, listOf(c.n to lack)) } }
     }
 }
@@ -270,13 +284,13 @@ private fun DeckInfo(app: AppState, nav: Nav, d: Deck, build: () -> Unit, onDele
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             BuildButtons(app, d, build)
             if (d.built) Secondary(tr("Desarmar")) { app.change(tr("{0}: desarmado. Sus cartas quedaron libres.", d.name)) { it.unbuild(id) } }
-            if (d.cards.isNotEmpty() && d.fmt == "Commander") Secondary(tr("Ideas para completar")) { nav.go(Route.DeckIdeas(id)) }
-            if (d.cards.isNotEmpty()) Secondary(tr("Simular partida")) { nav.go(Route.Simulate(id)) }
+            if (d.cards.isNotEmpty()) Secondary(tr("Ideas para completar")) { nav.go(Route.DeckIdeas(id)) }
+            if (d.cards.isNotEmpty()) { Secondary(tr("Simular partida")) { nav.go(Route.Simulate(id)) }; Secondary(tr("Simulación automática")) { nav.go(Route.AutoSim(id)) } }
             Secondary(tr("Editar")) { nav.go(Route.DeckEdit(id)) }
             Secondary(tr("Compartir")) { shareText(d.name, shareLink(d)) }
             Secondary(tr("Eliminar"), color = Ink.hot, onClick = onDelete)
         }
-        if (d.fmt == "Commander") RulesPanel(app, nav, d)
+        RulesPanel(app, nav, d)
         Spacer(Modifier.height(16.dp))
     }
 }

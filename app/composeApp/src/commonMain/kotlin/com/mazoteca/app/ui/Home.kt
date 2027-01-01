@@ -72,7 +72,7 @@ fun HomeScreen(app: AppState, nav: Nav) {
         app.collectionValue()?.let { v -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(Ink.surface).clickable { nav.go(Route.Prices) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Status(tr("Tu colección vale")); Text(money(v), fontSize = 20.sp, fontWeight = FontWeight.Black) }; Text((app.trend() ?: tr("Ver precios")) + " ›", color = Ink.acc, fontSize = 14.sp, fontWeight = FontWeight.Bold) } }
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Primary(tr("Arma tu mazo"), Modifier.weight(1f)) { nav.go(Route.Build) }
+            Primary(tr("Arma tu mazo"), Modifier.weight(1f)) { nav.go(Route.Build()) }
             Secondary(tr("Ideas"), Modifier.weight(1f)) { nav.go(Route.Ideas) }
         }
         SectionTitle(tr("Mis decks")) { TextButton(onClick = { nav.tab(Tab.Decks) }) { Text(tr("Ver todo")) } }

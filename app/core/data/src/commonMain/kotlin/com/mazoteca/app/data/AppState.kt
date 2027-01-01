@@ -163,6 +163,21 @@ class AppState(val scope: CoroutineScope, val http: HttpClient) {
         }
     }
 
+    /** Consulta el precio de estas cartas si no se sabe o ya tiene más de un día. Espera a tenerlos. */
+    suspend fun priceAll(keys: Collection<String>, onStep: (Int, Int) -> Unit = { _, _ -> }) {
+        val now = nowMs(); val need = keys.distinct().filter { k -> x.prints[k].isNullOrEmpty() && (prices["n:$k"]?.t ?: 0) < now - 86_400_000L }; var done = 0
+        for (b in need.chunked(75)) {
+            val got = sf.collection(b.map { k -> buildJsonObject { put("name", (oracle.info[k]?.n ?: nameOf(k)).split(" // ")[0]) } }); val m = HashMap<String, Price>()
+            fun d(s: String?) = s?.toDoubleOrNull()
+            for (c in got.data) m["n:" + keyOf(c.name)] = Price(d(c.prices.usd), d(c.prices.usd_foil), d(c.prices.usd_etched), c.img("small"), now, mainType(c.type_line ?: c.card_faces?.firstOrNull()?.type_line ?: ""))
+            prices = prices + m; done += b.size; onStep(done, need.size)
+        }
+        if (need.isNotEmpty()) { val p = prices; withContext(Dispatchers.Default) { Files.write("precios.json", json.encodeToString(MapSerializer(String.serializer(), Price.serializer()), p)) } }
+    }
+    /** Pesos por dólar, aunque todavía no se haya consultado hoy. */
+    suspend fun rateNow(): Double? = rate ?: sf.usdToMxn()?.also { rate = it; Files.write("fx.txt", it.toString()); Files.write("fx-t.txt", nowMs().toString()) }
+    suspend fun purse(b: Budget): Purse = Purse(b, b.usd(if (b.mxn == null || b.mxn == 0.0) null else rateNow())) { k -> oneUsd(k) }
+
     /** Guarda precio e imagen de una carta que llegó por otra vía (búsqueda de ediciones). */
     fun remember(sc: SfCard) {
         fun d(s: String?) = s?.toDoubleOrNull()

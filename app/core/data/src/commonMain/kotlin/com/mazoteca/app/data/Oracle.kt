@@ -21,7 +21,13 @@ import kotlinx.serialization.json.*
     val ok: Boolean = false, val cmd: Boolean = false, /** turno extra */ val x: Boolean = false, val cr: Boolean = false, val lg: String = "",
     val bas: Boolean = false, val bg: Boolean = false, val doc: Boolean = false, val pt: String = "", val many: Int = 1, val ty: String = "", val miss: Boolean = false, val t: Long = 0,
     /** costo */ val mc: String = "", /** maná que da al girarse, "cantidad:colores" */ val pm: String = "", /** entra girada */ val et: Boolean = false,
-)
+    /** renglón de tipo */ val tl: String = "", /** colores de la carta */ val co: String = "", /** legalidad por formato, ver packLegal */ val lf: String = "", /** temas, ver themesIn */ val th: String = "",
+    /** cuenta como todos los tipos de criatura */ val ch: Boolean = false, /** cartas que roba al jugarla */ val dn: Int = 0, /** sigue robando cada turno */ val dr: Boolean = false, /** tierras que pone en la mesa */ val fl: Int = 0,
+) {
+    val themes by lazy { if (th.isEmpty()) emptyList() else th.split(' ') }
+    /** Subtipos: Goblin, Warrior, Equipment, Aura… */
+    val kinds: List<String> by lazy { tl.split(" // ").flatMap { it.substringAfter(" — ", "").split(' ') }.filter { it.isNotEmpty() }.distinct() }
+}
 
 private val WIPE = Regex("destroy all|exile all (creatures|nonland|other)|(all|each) creatures? gets? -|return all (nonland|creatures)")
 private val REMOVE = Regex("(destroy|exile) target|counter target|deals? (\\d+|x) damage to (any target|target creature|target planeswalker)|return target (nonland|creature|artifact|enchantment)[^.]* to (its|their) owner's hand|target creature gets -\\d+/-\\d+")
@@ -50,8 +56,17 @@ fun infoOf(c: SfCard): Info {
     val lg = c.legalities["commander"] ?: ""; val front = c.oracle_text ?: c.card_faces?.firstOrNull()?.oracle_text ?: ""
     return Info(c.name, c.color_identity.joinToString(""), land, r, c.cmc, lg == "legal" || k in UNBAN, "Legendary" in type && "Creature" in type || "can be your commander" in t,
         "extra turn" in t, "Creature" in type, lg, has("Basic"), has("Background"), "Time Lord Doctor" in type, pt, many, mainType(type), t = nowMs(),
-        mc = c.mana_cost ?: c.card_faces?.firstOrNull()?.mana_cost ?: "", pm = manaOf(front), et = entersTapped(front))
+        mc = c.mana_cost ?: c.card_faces?.firstOrNull()?.mana_cost ?: "", pm = manaOf(front), et = entersTapped(front),
+        tl = c.type_line ?: c.card_faces?.firstOrNull()?.type_line ?: "", co = if (land) c.color_identity.joinToString("") else (c.colors ?: c.card_faces.orEmpty().flatMap { it.colors.orEmpty() }.distinct()).let { l -> "WUBRG".filter { it.toString() in l } },
+        lf = packLegal(c.legalities), th = themesIn(c.name, o), ch = "changeling" in t || "is every creature type" in t, dn = if (land) 0 else drawsNow(front), dr = !land && drawsAlways(front), fl = if (land) 0 else fetches(front))
 }
+private val DRAWN = Regex("draws? (a|one|two|three|four|five|six|seven) (additional )?cards?"); private val NUM = listOf("zero", "one", "two", "three", "four", "five", "six", "seven")
+private fun lines(o: String) = o.lowercase().replace(Regex("\\([^)]*\\)"), "").split('\n', '.')
+/** Cartas que da en cuanto se juega. Robar y descartar lo mismo no cuenta. */
+fun drawsNow(oracle: String): Int = lines(oracle).filter { l -> !Regex("^\\W*(whenever|at the beginning)|:").containsMatchIn(l) && "discard" !in l && "opponent draws" !in l }.sumOf { l -> DRAWN.find(l)?.groupValues?.get(1)?.let { if (it == "a") 1 else NUM.indexOf(it) } ?: 0 }.coerceAtMost(7)
+/** Motores: cada turno o cada vez que pasa algo. */
+fun drawsAlways(oracle: String) = lines(oracle).any { l -> Regex("^\\W*(whenever|at the beginning)").containsMatchIn(l) && ("you draw" in l || Regex(", (you may )?(pay [^,]*, )?draw").containsMatchIn(l)) && !Regex("^\\W*whenever you draw").containsMatchIn(l) }
+fun fetches(oracle: String): Int { val t = oracle.lowercase(); val m = Regex("search your library for ([^.]*)(land|forest|plains|island|swamp|mountain)[^\\n]*onto the battlefield").find(t) ?: return 0; return if ("two" in m.groupValues[1] && "them onto the battlefield" in m.value) 2 else 1 }
 
 @Serializable data class ProfileCard(val k: String, val n: String, val p: Double = 0.0)
 @Serializable data class Profile(val decks: Int = 0, val cards: List<ProfileCard> = emptyList(), val err: Boolean = false)
@@ -94,18 +109,19 @@ const val WEB = "https://magicmike2016.github.io/Mana-Mapplers/"
 /** Datos de cartas (Scryfall), decks de torneo (servidor propio), mazos oficiales y combos (Commander Spellbook). */
 class Oracle(private val http: HttpClient, private val sf: Scryfall) {
     private val ser = MapSerializer(String.serializer(), Info.serializer())
-    var info by mutableStateOf<Map<String, Info>>(Files.read("cartas-2.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: emptyMap()); private set
+    // lo guardado por versiones anteriores sirve mientras se actualiza
+    var info by mutableStateOf<Map<String, Info>>(Files.read("cartas-3.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: Files.read("cartas-2.json")?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() }?.mapValues { it.value.copy(t = 0) } ?: emptyMap()); private set
     private val lock = Mutex(); private val preLock = Mutex()
     private var pre: List<PreDeck>? = null
     private val pop = HashMap<String, List<String>>(); private val sb = HashMap<String, SbResult>()
 
-    private suspend fun keep(m: Map<String, Info>) { info = info + m; val s = info; withContext(Dispatchers.Default) { Files.write("cartas-2.json", json.encodeToString(ser, s)) } }
+    private suspend fun keep(m: Map<String, Info>, write: Boolean = true) { if (m.isNotEmpty()) info = info + m; if (!write) return; val s = info; withContext(Dispatchers.Default) { Files.write("cartas-3.json", json.encodeToString(ser, s)); if (Files.read("cartas-2.json").isNullOrEmpty().not()) Files.write("cartas-2.json", "") } }
 
     /** Carga las cartas que falten, de 75 en 75. */
     suspend fun load(names: Collection<String>, onProgress: (Int, Int) -> Unit = { _, _ -> }) = lock.withLock {
         val old = nowMs() - 30 * 86_400_000L
         val need = names.filter { it.isNotBlank() }.distinctBy { keyOf(it) }.filter { n -> info[keyOf(n)].let { it == null || it.t < old } }
-        var done = 0
+        var done = 0; var batch = 0
         for (b in need.chunked(75)) {
             val got = try { sf.collection(b.map { buildJsonObject { put("name", it.split(" // ")[0]) } }) } catch (e: ScryfallError) { if (b.all { keyOf(it) in info }) continue else throw e }
             // una respuesta vacía no quiere decir que las cartas no existan
@@ -113,7 +129,9 @@ class Oracle(private val http: HttpClient, private val sf: Scryfall) {
             val m = HashMap<String, Info>()
             for (c in got.data) m[keyOf(c.name)] = infoOf(c)
             for (n in b) if (keyOf(n) !in m) m[keyOf(n)] = Info(n, miss = true, t = nowMs() - 29 * 86_400_000L)
-            keep(m); done += b.size; onProgress(done, need.size)
+            done += b.size; batch++
+            // escribir el archivo completo cuesta: se hace cada cinco grupos y al final
+            keep(m, batch % 5 == 0 || done >= need.size); onProgress(done, need.size)
         }
     }
 
@@ -130,12 +148,31 @@ class Oracle(private val http: HttpClient, private val sf: Scryfall) {
     suspend fun status(): DataStatus = rpc("data_status", DataStatus.serializer())
     suspend fun deck(id: String): TopDeck = rpc("get_deck", TopDeck.serializer(), buildJsonObject { put("p_id", id) })
 
-    /** Cartas más jugadas en esos colores, de la más popular a la menos. */
-    suspend fun popular(ci: String): List<String> {
-        val id = ci.lowercase().ifEmpty { "c" }; pop[id]?.let { return it }
-        val l = try { sf.search("id<=$id f:commander -t:basic game:paper", "&order=edhrec&unique=cards") } catch (e: ScryfallError) { null } ?: return emptyList()
-        keep(l.data.map { keyOf(it.name) to infoOf(it) }.filter { it.first !in info }.toMap())
-        return l.data.map { keyOf(it.name) }.also { pop[id] = it }
+    /** Una búsqueda cuyo resultado se guarda para esta sesión: la lista de cartas, de la más jugada a la menos. */
+    private suspend fun find(q: String): List<String> {
+        pop[q]?.let { return it }
+        val l = try { sf.search(q, "&order=edhrec&unique=cards") } catch (e: ScryfallError) { null } ?: return emptyList()
+        keep(l.data.map { keyOf(it.name) to infoOf(it) }.filter { (k, _) -> info[k].let { it == null || it.tl.isEmpty() } }.toMap())
+        return l.data.map { keyOf(it.name) }.also { pop[q] = it }
+    }
+    private fun id(ci: String) = ci.lowercase().ifEmpty { "c" }
+    private fun cap(usd: Double?) = usd?.let { " usd<=" + ((it * 100).toInt() / 100.0) } ?: ""
+    private fun leg(f: Fmt) = if (f.key.isEmpty()) "" else " f:${f.key}"
+    /** Cartas más jugadas en esos colores, de la más popular a la menos. Con [max], solo las que cuestan eso o menos. */
+    suspend fun popular(ci: String, f: Fmt = COMMANDER, max: Double? = null): List<String> = find("id<=${id(ci)}${leg(f)} -t:basic game:paper" + cap(max))
+    /** Cartas que van con esos temas. */
+    suspend fun themed(ci: String, themes: List<String>, f: Fmt = COMMANDER, max: Double? = null): List<String> = themes.take(2).flatMap { t -> themeQuery(t).let { q -> if (q.isEmpty()) emptyList() else find("id<=${id(ci)}${leg(f)} -t:basic game:paper $q" + cap(max)) } }.distinct()
+    /** Tierras que dan dos o más de esos colores. */
+    suspend fun duals(ci: String, f: Fmt = COMMANDER, max: Double? = null): List<String> {
+        if (ci.length < 2) return emptyList(); val c = ci.lowercase(); val pairs = c.indices.flatMap { i -> (i + 1 until c.length).map { j -> "id=${c[i]}${c[j]}" } } + (if (c.length > 2) listOf("id=$c") else emptyList())
+        return find("t:land -t:basic (${pairs.joinToString(" or ")} or o:\"any color\") id<=$c${leg(f)} game:paper" + cap(max))
+    }
+    /** Comandantes que tratan de ese tema. */
+    suspend fun leaders(theme: String, onCards: (List<SfCard>) -> Unit = {}): List<String> {
+        val q = "is:commander f:commander game:paper " + themeQuery(theme); pop[q]?.let { return it }
+        val l = sf.search(q, "&order=edhrec&unique=cards") ?: return emptyList(); onCards(l.data)
+        keep(l.data.map { keyOf(it.name) to infoOf(it) }.filter { (k, _) -> info[k].let { it == null || it.tl.isEmpty() } }.toMap())
+        return l.data.map { keyOf(it.name) }.also { pop[q] = it }
     }
 
     /** Colecciones donde salió un comandante. */
@@ -144,7 +181,7 @@ class Oracle(private val http: HttpClient, private val sf: Scryfall) {
     /** Cartas de una colección que caben en esos colores, de la más jugada a la menos. */
     suspend fun pool(u: Universe, ci: String): List<String> {
         val l = sf.searchAll("(${u.codes.joinToString(" or ") { "e:$it" }}) id<=${ci.lowercase().ifEmpty { "c" }} f:commander -t:basic game:paper", "&order=edhrec&unique=cards", 8)
-        keep(l.map { keyOf(it.name) to infoOf(it) }.filter { (k, _) -> info[k].let { it == null || it.miss } }.toMap())
+        keep(l.map { keyOf(it.name) to infoOf(it) }.filter { (k, _) -> info[k].let { it == null || it.miss || it.tl.isEmpty() } }.toMap())
         return l.map { keyOf(it.name) }.distinct()
     }
 
